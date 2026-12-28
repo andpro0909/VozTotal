@@ -1,0 +1,12 @@
+COMO CONSEGUIR TU PLUGIN (gratis, sin instalar programas)
+1. Crea una cuenta en github.com y un repositorio nuevo.
+2. Descomprime el zip y sube el CONTENIDO de la carpeta VozTotal ("uploading an existing file").
+3. Comprueba que existe .github/workflows/build.yml. Si no se subio (carpeta oculta):
+   "Add file > Create new file", escribe ese nombre y pega el contenido.
+4. Pestana Actions > Compilar VozTotal. Espera a que termine.
+5. Descarga VozTotal-Windows o VozTotal-macOS (abajo, en Artifacts).
+6. Copia VozTotal.vst3 (la carpeta entera) a:
+   Windows: C:\Program Files\Common Files\VST3
+   Mac: /Library/Audio/Plug-Ins/VST3
+7. En tu DAW, vuelve a escanear plugins.
+Mac, si lo bloquea: xattr -dr com.apple.quarantine /Library/Audio/Plug-Ins/VST3/VozTotal.vst3

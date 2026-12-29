@@ -2,7 +2,7 @@
 #include "dsp.h"
 using namespace juce;
 
-struct Def { const char* id; const char* name; float lo,hi,def; int type; }; // 0 knob,1 on/off,2 key,3 scale
+struct Def { const char* id; const char* name; float lo,hi,def; int type; }; // 0 knob,1 on/off,2 key,3 scale,4 comp,5 sat,6 nota
 static const Def defs[NUM]={
  {"tune_on","1 Tune ON",0,1,1,1},{"key","1 Tune: tono",0,11,0,2},{"scale","1 Tune: escala",0,2,0,3},{"speed","1 Tune: suavidad (ms)",0,200,30,0},
  {"ds_on","3 De-esser ON",0,1,1,1},{"ds","3 De-esser: cantidad",0,1,0.5f,0},
@@ -13,21 +13,43 @@ static const Def defs[NUM]={
  {"eq2_on","7 EQ color ON",0,1,1,1},{"body","7 Cuerpo (dB)",-12,12,0,0},{"mid","7 Medios (dB)",-12,12,0,0},{"air","7 Aire (dB)",-12,12,1,0},
  {"st_on","8 Stereo ON",0,1,1,1},{"width","8 Anchura",0,1,0.25f,0},
  {"out","9 Volumen salida (dB)",-18,12,0,0},
- {"soo_on","Suavizador ON",0,1,1,1},{"soo","Suavizador",0,1,0.4f,0},{"tune_amt","Tune: correccion",0,1,1,0}};
+ {"soo_on","Suavizador ON",0,1,1,1},{"soo","Suavizador",0,1,0.4f,0},{"tune_amt","Tune: correccion",0,1,1,0},
+ {"f_body","EQ: Hz cuerpo",60,500,180,0},{"f_mud","EQ: Hz barro",100,1000,300,0},{"f_mid","EQ: Hz medios",400,4000,1200,0},
+ {"f_pres","EQ: Hz presencia",1500,8000,3500,0},{"f_bri","EQ: Hz brillo",4000,12000,8000,0},{"f_air","EQ: Hz aire",8000,18000,12000,0},
+ {"q_mud","EQ: Q barro",0.3f,6,0.8f,0},{"q_mid","EQ: Q medios",0.3f,6,0.8f,0},{"q_pres","EQ: Q presencia",0.3f,6,0.8f,0},
+ {"cmode","Compresor: modo",0,2,1,4},{"smode","Saturacion: modo",0,2,0,5},
+ {"human","Tune: humanizar",0,1,0,0},{"flex","Tune: flex",0,1,0,0},
+ {"n0","Nota Do",0,2,0,6},{"n1","Nota Do#",0,2,0,6},{"n2","Nota Re",0,2,0,6},{"n3","Nota Re#",0,2,0,6},{"n4","Nota Mi",0,2,0,6},{"n5","Nota Fa",0,2,0,6},
+ {"n6","Nota Fa#",0,2,0,6},{"n7","Nota Sol",0,2,0,6},{"n8","Nota Sol#",0,2,0,6},{"n9","Nota La",0,2,0,6},{"n10","Nota La#",0,2,0,6},{"n11","Nota Si",0,2,0,6}};
 
-struct Style { const char* name; std::vector<std::pair<P,float>> v; };
+struct Style { const char* name; float speed,amt,human,mud,pres,thr,ratio,drive; int sat,comp; float bright,body,air,width,smooth,ds; };
+// puntos de partida orientativos, no la cadena real de cada artista
 static const std::vector<Style> styles={
- {"Tipo Saiko (melodico urbano)",{{SPEED,5},{TUNE_AMT,1},{MUD,-3},{PRES,2.5f},{THRESH,-25},{RATIO,4.5f},{DRIVE,.2f},{BRIGHT,4},{BODY,1.5f},{AIR,3},{WIDTH,.45f},{SOOTHE_AMT,.55f},{DS_AMT,.6f}}},
- {"Voz limpia pop",{{SPEED,40},{MUD,-3},{PRES,2},{THRESH,-20},{RATIO,3},{DRIVE,.1f},{BRIGHT,3},{BODY,0},{AIR,2},{WIDTH,.2f}}},
- {"Tipo Travis Scott (autotune duro)",{{SPEED,0},{MUD,-3},{PRES,3},{THRESH,-26},{RATIO,6},{DRIVE,.35f},{BRIGHT,4},{BODY,1},{AIR,2},{WIDTH,.5f}}},
- {"Tipo Bad Bunny (urbano)",{{SPEED,10},{MUD,-2},{PRES,2},{THRESH,-24},{RATIO,4},{DRIVE,.25f},{BRIGHT,3},{BODY,3},{AIR,1},{WIDTH,.3f}}},
- {"Tipo Billie Eilish (suave, cercana)",{{SPEED,80},{MUD,-1},{PRES,0},{THRESH,-30},{RATIO,4},{DRIVE,.08f},{BRIGHT,2},{BODY,3},{AIR,5},{WIDTH,.45f}}},
- {"Tipo Rosalia (brillante)",{{SPEED,25},{MUD,-4},{PRES,3},{THRESH,-22},{RATIO,3.5f},{DRIVE,.15f},{BRIGHT,5},{BODY,-1},{AIR,3},{WIDTH,.35f}}}};
+ // nombre                          vel  corr  hum   barro pres  umbral ratio drive sat comp brillo cuerpo aire ancho suav  dees
+ {"Tipo Saiko (melodico urbano)",    5,  1,   0,    -3,   2.5f, -25,  4.5f, .20f, 0,1,  4,   1.5f, 3,  .45f, .55f, .6f},
+ {"Tipo Quevedo (grave y claro)",   12,  1,   .1f,  -3.5f,2.5f, -23,  4,    .18f, 1,1,  3,   2.5f, 2,  .30f, .45f, .55f},
+ {"Tipo Mvrk (melodico, espacioso)", 8,  1,   .05f, -3,   2,    -24,  4,    .22f, 0,1,  4,   1,    4,  .55f, .50f, .55f},
+ {"Tipo La Pantera (directo)",      15,  1,   .15f, -2.5f,3,    -22,  4,    .28f, 2,2,  3,   1.5f, 1.5f,.25f,.45f, .5f},
+ {"Tipo Mora (suave nocturno)",     20,  1,   .2f,  -3,   1.5f, -24,  3.5f, .15f, 0,1,  3,   2,    3,  .45f, .50f, .5f},
+ {"Tipo Myke Towers (rapeado)",     20,  .9f, .15f, -2.5f,2.5f, -23,  4.5f, .22f, 2,2,  2.5f,2,    1,  .20f, .40f, .55f},
+ {"Tipo Feid (limpio moderno)",     10,  1,   .1f,  -3,   2,    -22,  3.5f, .15f, 0,1,  3.5f,1,    2.5f,.35f,.45f, .55f},
+ {"Tipo Rauw Alejandro (pop urbano)",8,  1,   .1f,  -3.5f,2.5f, -24,  4,    .18f, 0,1,  4.5f,0,    3,  .45f, .50f, .6f},
+ {"Tipo Anuel (trap duro)",          2,  1,   0,    -3,   3,    -26,  6,    .35f, 2,2,  3,   1.5f, 1,  .35f, .50f, .55f},
+ {"Tipo Bad Bunny (urbano)",        10,  1,   .1f,  -2,   2,    -24,  4,    .25f, 1,1,  3,   3,    1,  .30f, .40f, .5f},
+ {"Tipo Bad Gyal (autotune pop)",    0,  1,   0,    -4,   3,    -25,  5,    .20f, 0,2,  5,   -1,   3,  .50f, .55f, .65f},
+ {"Tipo Travis Scott (autotune duro)",0, 1,   0,    -3,   3,    -26,  6,    .35f, 1,1,  4,   1,    2,  .50f, .50f, .55f},
+ {"Tipo Drake (calido)",            35,  .85f,.25f, -2,   1.5f, -22,  3.5f, .18f, 1,1,  2,   2.5f, 1.5f,.25f,.35f, .45f},
+ {"Tipo The Weeknd (brillante 80s)",20,  1,   .2f,  -3,   2,    -23,  3.5f, .15f, 0,1,  4,   0,    4,  .60f, .45f, .55f},
+ {"Tipo Billie Eilish (suave, cercana)",80,.7f,.5f, -1,   0,    -30,  4,    .08f, 0,1,  2,   3,    5,  .45f, .35f, .45f},
+ {"Tipo Rosalia (brillante)",       25,  .9f, .3f,  -4,   3,    -22,  3.5f, .15f, 1,1,  5,   -1,   3,  .35f, .45f, .55f},
+ {"Voz limpia pop",                 40,  .8f, .3f,  -3,   2,    -20,  3,    .10f, 0,1,  3,   0,    2,  .20f, .40f, .5f}};
 
 class Proc : public AudioProcessor {
 public:
     AudioProcessorValueTreeState state;
     Chain chain;
+    // audio de salida para el analizador del EQ
+    static const int SCOPE=2048; std::array<float,SCOPE> scope{}; std::atomic<int> scopePos{0};
     // analisis para el asistente
     std::atomic<int> left{0};
     double eAll=0,eLow=0,eSib=0,eAir=0,peak=0; long long n=0; std::atomic<int> heard{0}; Biquad fl,fs,fa;
@@ -38,6 +60,9 @@ public:
             if(d.type==1) l.add(std::make_unique<AudioParameterBool>(id,d.name,d.def>0.5f));
             else if(d.type==2) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Do","Do#","Re","Re#","Mi","Fa","Fa#","Sol","Sol#","La","La#","Si"},0));
             else if(d.type==3) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Cromatica","Mayor","Menor"},0));
+            else if(d.type==4) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Limpio","Opto","Solido"},(int)d.def));
+            else if(d.type==5) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Cinta","Valvula","Transistor"},(int)d.def));
+            else if(d.type==6) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Auto","Si","No"},0));
             else l.add(std::make_unique<AudioParameterFloat>(id,d.name,NormalisableRange<float>(d.lo,d.hi,0.01f),d.def)); }
         return l; }
 
@@ -59,7 +84,16 @@ public:
             if(std::abs(x)<0.003f) continue; // ignora silencios
             float lo=x-fl.run(x), s=fs.run(x), a=fa.run(x);
             eAll+=x*x; eLow+=lo*lo; eSib+=s*s; eAir+=a*a; peak=std::max(peak,(double)std::abs(x)); n++; heard++; if(--left<=0) break; }
-        chain.process(L,R,buf.getNumSamples()); }
+        chain.process(L,R,buf.getNumSamples());
+        int w=scopePos.load(); for(int i=0;i<buf.getNumSamples();i++){ scope[(size_t)w]=L[i]; w=(w+1)%SCOPE; } scopePos=w; }
+
+    void applyStyle(const Style& s){
+        for(int i=FBODY;i<=QPRES;i++) set((P)i,defs[i].def);
+        for(auto i:{TUNE_ON,DS_ON,EQ1_ON,COMP_ON,SAT_ON,BRI_ON,EQ2_ON,ST_ON,SOOTHE_ON}) set(i,1);
+        const std::pair<P,float> v[]={{SPEED,s.speed},{TUNE_AMT,s.amt},{HUMAN,s.human},{FLEX,0},{LOWCUT,90},{MUD,s.mud},{PRES,s.pres},
+            {THRESH,s.thr},{RATIO,s.ratio},{MAKEUP,4},{DRIVE,s.drive},{SMODE,(float)s.sat},{CMODE,(float)s.comp},{BRIGHT,s.bright},
+            {BODY,s.body},{MID,0},{AIR,s.air},{WIDTH,s.width},{SOOTHE_AMT,s.smooth},{DS_AMT,s.ds}};
+        for(auto& q:v) set(q.first,q.second); }
 
     void listen(){ eAll=eLow=eSib=eAir=peak=0; n=0; heard=0; left=(int)(getSampleRate()*5); }
 
@@ -87,12 +121,12 @@ public:
             if(has("satur")||has("calid")||has("sucia")){ set(SAT_ON,1); move(DRIVE,.15f,"saturacion"); }
             if(has("presen")||has("delante")){ set(EQ1_ON,1); move(PRES,2,"presencia"); }
             if(has("volumen")) move(OUT,3,"volumen");
-            if(has("molest")||has("chilla")||has("estrid")){ set(SOOTHE_ON,1); k=1; move(SOOTHE_AMT,.2f,"suavizado"); }
+            if(has("molest")||has("chilla")||has("estrid")||has("smoothie")){ set(SOOTHE_ON,1); k=1; move(SOOTHE_AMT,.2f,"Smoothie"); }
             if(has(" eses")||has("siseo")){ set(DS_ON,1); k=1; move(DS_AMT,.2f,"de-esser"); } }
         return done.isEmpty()?String("Prueba: mas brillo, menos graves, mas autotune"):"Cambiado: "+done.joinIntoString(", "); }
     AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
-    const String getName() const override { return "VozTotal"; }
+    const String getName() const override { return "FX-SALT"; }
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     double getTailLengthSeconds() const override { return 0.05; }
@@ -102,7 +136,9 @@ public:
     const String getProgramName(int) override { return {}; }
     void changeProgramName(int,const String&) override {}
     void getStateInformation(MemoryBlock& m) override { if(auto x=state.copyState().createXml()) copyXmlToBinary(*x,m); }
-    void setStateInformation(const void* d,int s) override { if(auto x=getXmlFromBinary(d,s)) state.replaceState(ValueTree::fromXml(*x)); }
+    void setStateInformation(const void* d,int s) override { if(auto x=getXmlFromBinary(d,s)){ auto t=ValueTree::fromXml(*x); bool old=!t.getChildWithProperty("id","cmode").isValid(); state.replaceState(t);
+            // proyectos guardados con la version anterior: mantienen su compresor
+            if(old) set(CMODE,0); } }
 };
 
 #include "editor.h"

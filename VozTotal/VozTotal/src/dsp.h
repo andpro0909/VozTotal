@@ -4,7 +4,9 @@
 #include <algorithm>
 
 enum P { TUNE_ON,KEY,SCALE,SPEED, DS_ON,DS_AMT, EQ1_ON,LOWCUT,MUD,PRES, COMP_ON,THRESH,RATIO,MAKEUP,
-         SAT_ON,DRIVE, BRI_ON,BRIGHT, EQ2_ON,BODY,MID,AIR, ST_ON,WIDTH, OUT, SOOTHE_ON,SOOTHE_AMT,TUNE_AMT, NUM };
+         SAT_ON,DRIVE, BRI_ON,BRIGHT, EQ2_ON,BODY,MID,AIR, ST_ON,WIDTH, OUT, SOOTHE_ON,SOOTHE_AMT,TUNE_AMT,
+         FBODY,FMUD,FMID,FPRES,FBRI,FAIR,QMUD,QMID,QPRES, CMODE,SMODE, HUMAN,FLEX,
+         NOTE0, NUM=NOTE0+12 };
 
 struct Biquad {
     double b0=1,b1=0,b2=0,a1=0,a2=0,z1=0,z2=0;
@@ -40,13 +42,14 @@ struct Chain {
     Biquad hp,mud,pres,sib,bri,body,mid,air;
     std::vector<float> in,dl,wide; int w=0,ww=0,count=0;
     float f0=0,ratio=1,phase=0,env=0,senv=0;
+    float slow=0,gr=0,dess=0,dcx=0,dcy=0,held=0; int lastNote=-999; // nuevo: opto, medidores, humanizar
 
     void prepare(double s){ sr=s; in.assign(2048,0); dl.assign((size_t)(sr*0.1),0); wide.assign((size_t)(sr*0.03),0);
-        for(auto* b:{&hp,&mud,&pres,&sib,&bri,&body,&mid,&air}) *b=Biquad(); w=ww=count=0; f0=env=senv=phase=0; ratio=1; sm.prepare(s); }
+        for(auto* b:{&hp,&mud,&pres,&sib,&bri,&body,&mid,&air}) *b=Biquad(); w=ww=count=0; f0=env=senv=phase=0; ratio=1; slow=gr=dess=dcx=dcy=held=0; lastNote=-999; sm.prepare(s); }
 
-    void update(){ hp.design(0,sr,p[LOWCUT],0); mud.design(1,sr,300,p[MUD]); pres.design(1,sr,3500,p[PRES]);
-        sib.design(0,sr,5500,0); bri.design(2,sr,8000,p[BRIGHT]); body.design(3,sr,180,p[BODY]);
-        mid.design(1,sr,1200,p[MID]); air.design(2,sr,12000,p[AIR]); }
+    void update(){ hp.design(0,sr,p[LOWCUT],0); mud.design(1,sr,p[FMUD],p[MUD],p[QMUD]); pres.design(1,sr,p[FPRES],p[PRES],p[QPRES]);
+        sib.design(0,sr,5500,0); bri.design(2,sr,p[FBRI],p[BRIGHT]); body.design(3,sr,p[FBODY],p[BODY]);
+        mid.design(1,sr,p[FMID],p[MID],p[QMID]); air.design(2,sr,p[FAIR],p[AIR]); }
 
     void detect(){ // YIN
         const int N=1024; int lo=(int)(sr/800), hi=std::min((int)(sr/80),2047-N); double sum=0; f0=0; float prev=1; bool dip=false;
@@ -58,10 +61,16 @@ struct Chain {
             dip = t>lo && n<0.15f; prev=n; }
     }
 
-    float target(float f){ static const int sc[3]={0xFFF,0xAB5,0x5AD};
-        float note=69+12*log2f(f/440); int best=0; float bd=99;
-        for(int n=(int)note-2;n<=(int)note+2;n++){ int deg=((n-(int)p[KEY])%12+12)%12;
-            if((sc[(int)p[SCALE]]>>deg&1) && fabsf(n-note)<bd){bd=fabsf(n-note);best=n;} }
+    // nota permitida: la escala, salvo lo que cambies a mano en el teclado (0 auto, 1 si, 2 no)
+    static bool allowed(const float* p,int pc){ static const int sc[3]={0xFFF,0xAB5,0x5AD};
+        int o=(int)p[NOTE0+pc]; if(o) return o==1;
+        return sc[(int)p[SCALE]]>>((pc-(int)p[KEY]+12)%12)&1; }
+
+    float target(float f){
+        float note=69+12*log2f(f/440); int best=-999; float bd=99;
+        for(int n=(int)note-6;n<=(int)note+7;n++)
+            if(allowed(p,(n%12+12)%12) && fabsf(n-note)<bd){bd=fabsf(n-note);best=n;}
+        if(best==-999) return f;
         return 440*powf(2,(best-69)/12.f); }
 
     float tap(float d){ int n=(int)dl.size(); float r=w-d; while(r<0) r+=n; int i=(int)r; float f=r-i;
@@ -70,14 +79,44 @@ struct Chain {
     float tune(float x){
         in[count&2047]=x; dl[w]=x; count=(count+1)&0xFFFFFF;
         if((count&511)==0) detect();
-        float goal=f0>0?powf(target(f0)/f0,p[TUNE_AMT]):1;
-        float k=1-expf(-1.f/(float)(sr*(0.001+p[SPEED]*0.001)));
+        float goal=1, slower=1;
+        if(f0>0){ float t=target(f0), amt=p[TUNE_AMT];
+            if(p[FLEX]>0){ float dist=fabsf(12*log2f(f0/t)), lim=1.2f-p[FLEX]*1.05f; // flex: respeta lo que cae lejos de la nota
+                if(dist>lim) amt*=std::max(0.f,1-(dist-lim)*4); }
+            goal=powf(t/f0,amt);
+            if(p[HUMAN]>0){ int n=(int)lroundf(69+12*log2f(t/440)); held=n==lastNote?held+1:0; lastNote=n;
+                if(held>(float)sr*0.2f) slower=1+p[HUMAN]*8; } } // humanizar: notas largas mas sueltas
+        float k=1-expf(-1.f/(float)(sr*(0.001+p[SPEED]*0.001)*slower));
         ratio+=(goal-ratio)*k;
         float W=(float)sr*0.03f; phase+=(1-ratio)/W; phase-=floorf(phase);
         float ph2=phase+0.5f; ph2-=floorf(ph2);
         float g=sinf(3.14159265f*phase); g*=g;
         float y=tap(2+phase*W)*g+tap(2+ph2*W)*(1-g);
         w=(w+1)%(int)dl.size(); return y; }
+
+    // modo 0 limpio (el de siempre), 1 opto (suave, suelta en dos tiempos), 2 solido (mas agarre)
+    float compress(float x,float att,float rel){
+        int m=(int)p[CMODE]; float a=fabsf(x), det, ratio_=p[RATIO], knee=0;
+        if(m==1){ att=coef(0.010f); rel=coef(0.060f); ratio_=3.5f; knee=10; }
+        if(m==2){ att=coef(0.003f); rel=coef(0.300f); ratio_=4.5f; knee=4; }
+        env=a+(env-a)*(a>env?att:rel); det=env;
+        if(m==1){ slow=env+(slow-env)*(env>slow?coef(0.3f):coef(1.5f)); det=std::max(env,slow); }
+        float over=20*log10f(det+1e-9f)-p[THRESH], r=0;
+        if(knee>0 && fabsf(over)<knee*0.5f) r=(over+knee*0.5f)*(over+knee*0.5f)/(2*knee)*(1-1/ratio_);
+        else if(over>0) r=over*(1-1/ratio_);
+        gr=r; return x*powf(10,(p[MAKEUP]-r)/20); }
+    float coef(float seconds) const { return expf(-1.f/(float)(sr*seconds)); }
+
+    // modo 0 cinta (el de siempre), 1 valvula (asimetrica), 2 transistor (mas duro)
+    static float shape(float x,float drive,int m){
+        float d=1+drive*6, y;
+        if(m==1) y=(tanhf(x*d+0.25f)-tanhf(0.25f))/tanhf(d);
+        else if(m==2){ float u=x*d, v=u*u, w=d*d; y=(u/sqrtf(sqrtf(1+v*v)))/(d/sqrtf(sqrtf(1+w*w))); }
+        else y=tanhf(x*d)/tanhf(d);
+        return y*(1-0.3f*drive); }
+    float saturate(float x){ int m=(int)p[SMODE]; float y=shape(x,p[DRIVE],m);
+        if(m==1){ float o=y-dcx+0.999f*dcy; dcx=y; dcy=o; return o; } // quita la continua
+        return y; }
 
     void process(float* L,float* R,int n){
         update();
@@ -88,11 +127,9 @@ struct Chain {
             if(p[EQ1_ON]>0.5f) x=pres.run(mud.run(hp.run(x)));
             if(p[SOOTHE_ON]>0.5f) x=sm.run(x,p[SOOTHE_AMT]);
             if(p[DS_ON]>0.5f){ float h=sib.run(x), a=fabsf(h); senv=a>senv?a:senv*rel;
-                float over=senv>0.05f?1-0.05f/senv:0; x-=h*over*p[DS_AMT]; }
-            if(p[COMP_ON]>0.5f){ float a=fabsf(x); float c=a>env?att:rel; env=a+(env-a)*c;
-                float over=20*log10f(env+1e-9f)-p[THRESH]; float gr=over>0?over*(1-1/p[RATIO]):0;
-                x*=powf(10,(p[MAKEUP]-gr)/20); }
-            if(p[SAT_ON]>0.5f){ float d=1+p[DRIVE]*6; x=tanhf(x*d)/tanhf(d)*(1-0.3f*p[DRIVE]); }
+                float over=senv>0.05f?1-0.05f/senv:0; x-=h*over*p[DS_AMT]; dess=std::max(over*p[DS_AMT],dess*0.9995f); } else dess=0;
+            if(p[COMP_ON]>0.5f) x=compress(x,att,rel); else gr=0;
+            if(p[SAT_ON]>0.5f) x=saturate(x);
             if(p[BRI_ON]>0.5f) x=bri.run(x);
             if(p[EQ2_ON]>0.5f) x=air.run(mid.run(body.run(x)));
             x*=powf(10,p[OUT]/20);

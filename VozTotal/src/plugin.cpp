@@ -25,6 +25,7 @@ static const Def defs[NUM]={
  {"ax_on","Aire ON",0,1,1,1},{"ax","Aire",0,1,0.3f,0},
  {"fl_on","Flavor ON",0,1,0,1},{"fl_mode","Flavor: modo",0,2,0,8},{"fl_mix","Flavor",0,1,0.5f,0},
  {"hm_on","Armonia ON",0,1,0,1},{"hm_mode","Armonia: tipo",0,3,0,9},{"hm_mix","Armonia",0,1,0.35f,0},
+ {"pre_on","Preamp ON",0,1,1,1},{"pre_type","Preamp: tipo",0,3,0,10},{"pre_drive","Preamp: drive",0,1,0.25f,0},
  {"n0","Nota Do",0,2,0,6},{"n1","Nota Do#",0,2,0,6},{"n2","Nota Re",0,2,0,6},{"n3","Nota Re#",0,2,0,6},{"n4","Nota Mi",0,2,0,6},{"n5","Nota Fa",0,2,0,6},
  {"n6","Nota Fa#",0,2,0,6},{"n7","Nota Sol",0,2,0,6},{"n8","Nota Sol#",0,2,0,6},{"n9","Nota La",0,2,0,6},{"n10","Nota La#",0,2,0,6},{"n11","Nota Si",0,2,0,6}};
 
@@ -90,7 +91,7 @@ public:
     // analisis para el asistente
     std::atomic<int> left{0}, current{-1};
     static String shortName(int i){ return String(styles[(size_t)i].name).replace("Tipo ","").upToFirstOccurrenceOf(" (",false,false); }
-    double eAll=0,eLow=0,eSib=0,eAir=0,peak=0; long long n=0; std::atomic<int> heard{0}; Biquad fl,fs,fa;
+    double eAll=0,eLow=0,eSib=0,eAir=0,peak=0; long long n=0; std::atomic<int> heard{0}; std::vector<float> rec; Biquad fl,fs,fa;
 
     static AudioProcessorValueTreeState::ParameterLayout layout(){
         AudioProcessorValueTreeState::ParameterLayout l;
@@ -100,6 +101,7 @@ public:
             else if(d.type==3) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Cromatica","Mayor","Menor"},0));
             else if(d.type==4) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Limpio","Opto","Solido"},(int)d.def));
             else if(d.type==5) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Cinta","Valvula","Transistor"},(int)d.def));
+            else if(d.type==10) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Limpio","Calido","Tubo","Consola"},0));
             else if(d.type==8) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Telefono","Radio","Sucio"},0));
             else if(d.type==9) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"3 arriba","3 abajo","Quinta","Acorde"},0));
             else if(d.type==7) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Doubler","Chorus","Autopan"},0));
@@ -121,15 +123,13 @@ public:
         ScopedNoDenormals nd;
         for(int i=0;i<NUM;i++) chain.p[i]=state.getRawParameterValue(defs[i].id)->load();
         auto* L=buf.getWritePointer(0); auto* R=buf.getNumChannels()>1?buf.getWritePointer(1):nullptr;
-        if(left>0) for(int i=0;i<buf.getNumSamples();i++){ float x=L[i];
-            if(std::abs(x)<0.003f) continue; // ignora silencios
-            float lo=x-fl.run(x), s=fs.run(x), a=fa.run(x);
-            eAll+=x*x; eLow+=lo*lo; eSib+=s*s; eAir+=a*a; peak=std::max(peak,(double)std::abs(x)); n++; heard++; if(--left<=0) break; }
+        if(left>0){ int N=buf.getNumSamples(); float e=0; for(int i=0;i<N;i++) e+=L[i]*L[i];
+            if(e>1e-5f*N) for(int i=0;i<N && left>0;i++){ rec.push_back(L[i]); heard++; left--; } }
         chain.process(L,R,buf.getNumSamples());
         int w=scopePos.load(); for(int i=0;i<buf.getNumSamples();i++){ scope[(size_t)w]=L[i]; w=(w+1)%SCOPE; } scopePos=w; }
 
     void applyStyle(const Style& s){
-        current=(int)(&s-styles.data());
+        current=-1; for(size_t i=0;i<styles.size();i++) if(&styles[i]==&s) current=(int)i;
         for(int i=FBODY;i<=QPRES;i++) set((P)i,defs[i].def);
         for(auto i:{TUNE_ON,DS_ON,EQ1_ON,COMP_ON,SAT_ON,BRI_ON,EQ2_ON,ST_ON,SOOTHE_ON}) set(i,1);
         const std::pair<P,float> v[]={{SPEED,s.speed},{TUNE_AMT,s.amt},{HUMAN,s.human},{FLEX,0},{LOWCUT,90},{MUD,s.mud},{PRES,s.pres},
@@ -141,27 +141,39 @@ public:
         set(RV_MIX,0.06f+s.width*0.22f); set(RV_SIZE,0.35f+s.human*0.5f+s.width*0.2f); set(DL_MIX,s.speed<10?0.14f:0.08f); set(DL_TIME,s.ratio>4?190.f:300.f); set(DL_FB,0.28f);
         set(MF_MODE,0); set(MF_MIX,s.width*0.4f); set(AX_AMT,jlimit(0.f,1.f,s.air/7)); }
 
-    void listen(){ eAll=eLow=eSib=eAir=peak=0; n=0; heard=0; for(auto& v:chain.hist) v=0; left=(int)(getSampleRate()*5); }
+    void listen(){ rec.clear(); rec.reserve((size_t)(getSampleRate()*5)+16); heard=0; for(auto& v:chain.hist) v=0; left=(int)(getSampleRate()*5); }
 
     String apply(){
-        if(n<1000 || eAll<=0) return "No he oido voz. Dale a play y vuelve a probar.";
-        float rms=(float)(10*log10(eAll/n)), low=(float)(eLow/eAll), sib=(float)(eSib/eAll), air=(float)(eAir/eAll);
-        for(auto i:{DS_ON,EQ1_ON,COMP_ON,BRI_ON,EQ2_ON}) set(i,1);
-        set(THRESH,jlimit(-40.f,-8.f,rms+2)); set(RATIO,3.5f); set(MAKEUP,jlimit(0.f,12.f,-18-rms+3));
-        set(LOWCUT,low>0.2f?120.f:80.f); set(MUD,low>0.2f?-4.f:-2.f);
-        set(SOOTHE_ON,1); set(SOOTHE_AMT,0.5f); set(DS_AMT,sib>0.08f?0.8f:0.4f); set(BRIGHT,air<0.005f?5.f:2.f);
+        if(rec.size()<8192) return "No he oido voz. Dale a play y vuelve a probar.";
+        Analysis a=analyze(rec,getSampleRate());
+        static const float ref[7]={2.0f,2.9f,0,-1.0f,-5.8f,-4.7f,-9.9f}; // balance medido en una voz profesional de referencia
+        float d[7]; for(int i=0;i<7;i++) d[i]=ref[i]-a.band[i];
+        float body=jlimit(-6.f,4.f,d[0]*0.45f), mud=jlimit(-8.f,2.f,d[1]*0.5f), pr=jlimit(-4.f,5.f,(d[3]+d[4])*0.3f),
+              bri=jlimit(0.f,7.f,d[5]*0.5f), air_=jlimit(0.f,5.f,d[6]*0.3f), ratio=a.dyn>14?4.5f:3.2f, thr=jlimit(-40.f,-8.f,a.loud-2);
+        for(auto i:{TUNE_ON,PRE_ON,EQ1_ON,EQ2_ON,BRI_ON,COMP_ON,DS_ON,SOOTHE_ON,SAT_ON,RV_ON,DL_ON,AX_ON}) set(i,1);
+        set(FL_ON,0); set(OUT,0);
+        const std::pair<P,float> v[]={{FBODY,220},{BODY,body},{FMUD,420},{MUD,mud},{FMID,1200},{MID,0},{FPRES,3200},{PRES,pr},{FBRI,7500},{BRIGHT,bri},{FAIR,12000},{AIR,air_},
+            {LOWCUT,a.band[0]>4?120.f:95.f},{CMODE,0},{RATIO,ratio},{THRESH,thr},{MAKEUP,jlimit(0.f,9.f,(a.loud+5-thr)*(1-1/ratio))},
+            {DS_AMT,jlimit(0.45f,0.9f,0.55f+(a.band[5]+bri+4.7f)/25)},{PRE_TYPE,d[0]>2?1.f:3.f},{PRE_DRIVE,0.3f},{SMODE,0},{DRIVE,0.15f},
+            {SOOTHE_AMT,0.45f},{AX_AMT,jlimit(0.2f,0.75f,0.3f+d[6]*0.025f)},{RV_MIX,0.12f},{RV_SIZE,0.45f},{DL_MIX,0.07f},{DL_TIME,250}};
+        for(auto& q:v) set(q.first,q.second);
         static const float prof[2][12]={{6.35f,2.23f,3.48f,2.33f,4.38f,4.09f,2.52f,5.19f,2.39f,3.66f,2.29f,2.88f},{6.33f,2.68f,3.52f,5.38f,2.6f,3.53f,2.54f,4.75f,3.98f,2.69f,3.34f,3.17f}};
         float total=0, top=-1e9f; int best=0; for(float v:chain.hist) total+=v;
         for(int m=0;m<2;m++) for(int k=0;k<12;k++){ float sc=0; for(int i=0;i<12;i++) sc+=chain.hist[(k+i)%12]*(prof[m][i]-(m?3.71f:3.48f)); if(sc>top){ top=sc; best=m*12+k; } }
         String tono; if(total>100){ set(KEY,(float)(best%12)); set(SCALE,best<12?1.f:2.f);
             static const char* nn[]={"Do","Do#","Re","Re#","Mi","Fa","Fa#","Sol","Sol#","La","La#","Si"}; tono=String("Tono ")+nn[best%12]+(best<12?" mayor. ":" menor. "); }
-        return tono+"Listo: nivel "+String(rms,0)+" dB, "+(low>0.2f?"quito graves, ":"graves bien, ")+(sib>0.08f?"controlo eses, ":"eses bien, ")+(air<0.005f?"subo brillo":"brillo suave")+(peak>0.98?" (ojo: la grabacion satura)":""); }
+        return tono+"Cuerpo "+String(body,1)+", barro "+String(mud,1)+", presencia "+String(pr,1)+", brillo "+String(bri,1)+" dB, compresor "+String(ratio,1)+":1"; }
 
     float get(P i){ return state.getRawParameterValue(defs[i].id)->load(); }
     String ask(String t){
         t=t.toLowerCase(); String who;
-        for(int pass=0;pass<2 && who.isEmpty();pass++) for(int i=0;i<(int)styles.size();i++){ String full=shortName(i).toLowerCase(), first=full.upToFirstOccurrenceOf(" ",false,false);
-            if(pass==0 ? t.contains(full) : (first.length()>=4 && t.contains(first))){ applyStyle(styles[(size_t)i]); who=shortName(i); break; } }
+        std::vector<int> f;
+        for(int pass=0;pass<2;pass++) for(int i=0;i<(int)styles.size();i++){ String full=shortName(i).toLowerCase(), first=full.upToFirstOccurrenceOf(" ",false,false);
+            if(f.size()<2 && std::find(f.begin(),f.end(),i)==f.end() && (pass==0 ? t.contains(full) : (first.length()>=4 && t.contains(first)))) f.push_back(i); }
+        if(f.size()==1){ applyStyle(styles[(size_t)f[0]]); who=shortName(f[0]); }
+        else if(f.size()==2){ Style m=styles[(size_t)f[0]]; const Style& b=styles[(size_t)f[1]]; // mezcla al 50%
+            for(auto x:{&Style::speed,&Style::amt,&Style::human,&Style::mud,&Style::pres,&Style::thr,&Style::ratio,&Style::drive,&Style::bright,&Style::body,&Style::air,&Style::width,&Style::smooth,&Style::ds}) m.*x=(m.*x+b.*x)*0.5f;
+            applyStyle(m); who=shortName(f[0])+" + "+shortName(f[1]); }
         t=t.replace(" y ",",").replace(" pero ",",");
         StringArray parts, done; parts.addTokens(t,",.;","");
         for(auto& s:parts){ float k=(s.contains("menos")||s.contains("quita")||s.contains("baja"))?-1.f:1.f;

@@ -26,31 +26,16 @@ struct Look : LookAndFeel_V4 {
 
     // skin: 0 claro, 1 pantalla oscura, 2 rueda de equipo analogico
     void drawRotarySlider(Graphics& g,int x,int y,int w,int h,float pos,float a0,float a1,Slider& s) override {
-        int skin=s.getProperties()["skin"]; bool inverse=s.getProperties()["inverse"];
+        bool inverse=s.getProperties()["inverse"];
         auto c=Rectangle<float>((float)x,(float)y,(float)w,(float)h).getCentre();
-        float r=jmin(w,h)*0.5f-3, a=a0+pos*(a1-a0);
-        auto col=s.findColour(Slider::rotarySliderFillColourId);
-        auto arc=[&](float rad,float from,float to,float th,Colour colour){ Path p; p.addCentredArc(c.x,c.y,rad,rad,0,from,to,true);
-            g.setColour(colour); g.strokePath(p,PathStrokeType(th,PathStrokeType::curved,PathStrokeType::rounded)); };
-        auto disc=[&](float rad,Colour top,Colour bottom){ g.setGradientFill(ColourGradient(top,c.x,c.y-rad,bottom,c.x,c.y+rad,false));
-            g.fillEllipse(c.x-rad,c.y-rad,2*rad,2*rad); };
-        auto pointer=[&](float from,float to,float th,Colour colour){ g.setColour(colour);
-            g.drawLine(c.x+std::sin(a)*from,c.y-std::cos(a)*from,c.x+std::sin(a)*to,c.y-std::cos(a)*to,th); };
-        if(skin==2){ // baquelita con aro de aluminio y marcas
-            for(int i=0;i<=10;i++){ float t=a0+(a1-a0)*i/10; g.setColour(ui::ink.withAlpha(0.6f));
-                g.drawLine(c.x+std::sin(t)*(r-4),c.y-std::cos(t)*(r-4),c.x+std::sin(t)*r,c.y-std::cos(t)*r,1.3f); }
-            float k=r-7; g.setColour(Colours::black.withAlpha(0.22f)); g.fillEllipse(c.x-k,c.y-k+3,2*k,2*k);
-            disc(k,Colour(0xfffdfdfd),Colour(0xff8d969c)); disc(k*0.78f,Colour(0xffffffff),Colour(0xffe1e5ea));
-            pointer(k*0.2f,k*0.76f,3.2f,ui::ink); return; }
-        bool dark=skin==1; float th=jmax(3.f,r*0.11f);
-        float from=a0; if(s.getMinimum()<0 && s.getMaximum()>0) from=a0+(float)s.valueToProportionOfLength(0.0)*(a1-a0);
-        if(inverse) from=a0;
-        arc(r,a0,a1,th,ui::line);
-        arc(r,jmin(from,a),jmax(from,a),th*2.4f,col.withAlpha(0.22f)); arc(r,jmin(from,a),jmax(from,a),th,col);
-        float k=r-th-3;
-        g.setColour(Colours::black.withAlpha(dark?0.4f:0.14f)); g.fillEllipse(c.x-k,c.y-k+3,2*k,2*k);
-        disc(k,Colour(0xffffffff),Colour(0xffdfe3e9));
-        pointer(k*0.45f,k*0.86f,jmax(2.4f,k*0.11f),ui::ink); }
+        float r=jmin(jmin(w,h)*0.5f-2,34.f), a=a0+pos*(a1-a0), from=a0;
+        if(!inverse && s.getMinimum()<0 && s.getMaximum()>0) from=a0+(float)s.valueToProportionOfLength(0.0)*(a1-a0);
+        auto arc=[&](float f,float t,Colour colour){ Path p; p.addCentredArc(c.x,c.y,r,r,0,f,t,true);
+            g.setColour(colour); g.strokePath(p,PathStrokeType(2.5f,PathStrokeType::curved,PathStrokeType::rounded)); };
+        arc(a0,a1,ui::line); arc(jmin(from,a),jmax(from,a),s.findColour(Slider::rotarySliderFillColourId));
+        float k=r-6; g.setColour(Colours::black.withAlpha(0.09f)); g.fillEllipse(c.x-k,c.y-k+2,2*k,2*k);
+        g.setColour(Colours::white); g.fillEllipse(c.x-k,c.y-k,2*k,2*k); g.setColour(ui::line.darker(0.08f)); g.drawEllipse(c.x-k,c.y-k,2*k,2*k,1.0f);
+        g.setColour(ui::ink); g.drawLine(c.x+std::sin(a)*k*0.48f,c.y-std::cos(a)*k*0.48f,c.x+std::sin(a)*k*0.86f,c.y-std::cos(a)*k*0.86f,2.0f); }
 
     void drawToggleButton(Graphics& g,ToggleButton& b,bool,bool) override {
         auto r=b.getLocalBounds().toFloat().withSizeKeepingCentre(30,16); bool on=b.getToggleState();
@@ -186,7 +171,8 @@ static const Panel panels[]={
  {"Salida",-1,980,620,184,166,0xff1464d2},
  {"Reverb",RV_ON,1180,80,364,150,0xff1464d2},{"Delay",DL_ON,1180,238,364,170,0xff1464d2},
  {"Multi FX",MF_ON,1180,416,364,108,0xff1464d2},{"Aire",AX_ON,1180,764,364,218,0xff1464d2},
- {"Flavor",FL_ON,1180,532,364,108,0xff1464d2},{"Armonia",HM_ON,1180,648,364,108,0xff1464d2}};
+ {"Flavor",FL_ON,1180,532,364,108,0xff1464d2},{"Armonia",HM_ON,1180,648,364,108, 0xff1464d2},
+ {"Preamp",PRE_ON,944,794,220,188,0xff1464d2}};
 
 struct Knob { P id; const char* name; int panel,x,y,w,h,skin; };
 static const Knob knobList[]={
@@ -201,7 +187,8 @@ static const Knob knobList[]={
  {RV_MIX,"Mezcla",8,1232,126,112,98,0},{RV_SIZE,"Cola",8,1380,126,112,98,0},
  {DL_MIX,"Mezcla",9,1196,290,100,104,0},{DL_TIME,"Tiempo",9,1312,290,100,104,0},{DL_FB,"Repetir",9,1428,290,100,104,0},
  {MF_MIX,"Mezcla",10,1424,446,90,74,0},{AX_AMT,"Aire",11,1290,830,144,140,0},
- {FL_MIX,"Mezcla",12,1424,562,90,74,0},{HM_MIX,"Nivel",13,1424,678,90,74,0}};
+ {FL_MIX,"Mezcla",12,1424,562,90,74,0},{HM_MIX,"Nivel",13,1424,678,90,74,0},
+ {PRE_DRIVE,"Drive",14,1010,856,88,88,0}};
 
 // lienzo fijo de 1180x796; el editor lo escala al tamano de la ventana
 struct Panelboard : Component {
@@ -211,7 +198,7 @@ struct Panelboard : Component {
     TextEditor box; Label msg; OwnedArray<Slider> knobs; OwnedArray<ToggleButton> toggles;
     OwnedArray<AudioProcessorValueTreeState::SliderAttachment> sa; OwnedArray<AudioProcessorValueTreeState::ButtonAttachment> ba;
     std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> ka,ca;
-    Keys keys; EqGraph eq; Seg cmode,smode,mfmode,flmode,hmmode; Slider reduction, ratio; std::unique_ptr<ParameterAttachment> thr;
+    Keys keys; EqGraph eq; Seg cmode,smode,mfmode,flmode,hmmode,pretype; Slider reduction, ratio; std::unique_ptr<ParameterAttachment> thr;
     std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> ratioAt;
     bool waiting=false; int ticks=0, holdTicks=0; float shownCents=0, meterDb=-60, holdDb=-60, shownGr=0;
 
@@ -220,7 +207,9 @@ struct Panelboard : Component {
         smode(p.state,SMODE,{"Cinta",ui::tr("V\xc3\xa1lvula"),"Transistor"},ui::amber),
         mfmode(p.state,MF_MODE,{"Doubler","Chorus","Autopan"},ui::violet),
         flmode(p.state,FL_MODE,{"Telefono","Radio","Sucio"},ui::coral),
-        hmmode(p.state,HM_MODE,{"3 arriba","3 abajo","Quinta","Acorde"},ui::violet){
+        hmmode(p.state,HM_MODE,{"3 arriba","3 abajo","Quinta","Acorde"},ui::violet),
+        pretype(p.state,PRE_TYPE,{"Limpio","Calido","Tubo","Consola"},ui::teal){
+        addAndMakeVisible(pretype); pretype.setBounds(952,950,204,24);
         addAndMakeVisible(mfmode); mfmode.setBounds(1192,460,224,24);
         addAndMakeVisible(flmode); flmode.setBounds(1192,576,224,24);
         addAndMakeVisible(hmmode); hmmode.setBounds(1192,692,224,24); ai.setButtonText("ASISTENTE");
@@ -277,7 +266,7 @@ struct Panelboard : Component {
         send.onClick=[this]{ msg.setText(proc.ask(box.getText()),dontSendNotification); };
         box.onReturnKey=send.onClick;
         for(int i=0;i<(int)styles.size();i++){ auto* t=wall.add(new TextButton(Proc::shortName(i))); addAndMakeVisible(t);
-            t->setBounds(26+(i%8)*141,826+(i/8)*26,138,23); t->setColour(TextButton::buttonColourId,Colour(0xfff0f2f5));
+            t->setBounds(26+(i%8)*114,826+(i/8)*26,111,23); t->setColour(TextButton::buttonColourId,Colour(0xfff0f2f5));
             t->setColour(TextButton::buttonOnColourId,ui::ink); t->setColour(TextButton::textColourOnId,Colours::white);
             t->onClick=[this,i]{ proc.applyStyle(styles[(size_t)i]); msg.setText("Estilo "+Proc::shortName(i),dontSendNotification); }; }
         setSize(W,H); refresh(); }
@@ -325,11 +314,11 @@ struct Panelboard : Component {
             g.setGradientFill(ColourGradient(top.brighter(0.12f),0,r.getY(),top.darker(0.025f),0,r.getBottom(),false)); g.fillRoundedRectangle(r,2);
             g.setColour(line); g.drawRoundedRectangle(r.reduced(0.5f),2,1.3f);
             g.setColour(accent); g.fillRect(r.getX()+12,r.getY()+25,22.0f,2.0f); };
-        plate({16.0f,794.0f,1148.0f,188.0f},card,violet);
+        plate({16.0f,794.0f,920.0f,188.0f},card,violet);
         g.setColour(ink); g.setFont(font(15,true)); g.drawText("ARTISTAS  -  pulsa uno",30,802,300,18,Justification::left);
         g.setColour(ink); g.setFont(Font(32.0f,Font::bold)); g.drawText("FX-SALT",18,14,156,40,Justification::left);
         g.setColour(sdim); g.setFont(font(13,true)); g.drawText("9keey stu",20,54,150,16,Justification::left);
-        for(int i=0;i<14;i++){ auto& q=panels[i]; Rectangle<float> r((float)q.x,(float)q.y,(float)q.w,(float)q.h);
+        for(int i=0;i<15;i++){ auto& q=panels[i]; Rectangle<float> r((float)q.x,(float)q.y,(float)q.w,(float)q.h);
             plate(r,i==0?screen:i==3?cream:card,Colour(q.col));
             g.setColour(ink); g.setFont(font(15,true));
             g.drawText(tr(q.title),q.x+(q.on<0?14:46),q.y+9,200,18,Justification::left); }

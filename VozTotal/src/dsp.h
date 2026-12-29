@@ -2,10 +2,11 @@
 #include <cmath>
 #include <vector>
 #include <algorithm>
+#include <complex>
 
 enum P { TUNE_ON,KEY,SCALE,SPEED, DS_ON,DS_AMT, EQ1_ON,LOWCUT,MUD,PRES, COMP_ON,THRESH,RATIO,MAKEUP,
          SAT_ON,DRIVE, BRI_ON,BRIGHT, EQ2_ON,BODY,MID,AIR, ST_ON,WIDTH, OUT, SOOTHE_ON,SOOTHE_AMT,TUNE_AMT,
-         FBODY,FMUD,FMID,FPRES,FBRI,FAIR,QMUD,QMID,QPRES, CMODE,SMODE, HUMAN,FLEX, RV_ON,RV_MIX,RV_SIZE, DL_ON,DL_MIX,DL_TIME,DL_FB, MF_ON,MF_MODE,MF_MIX, AX_ON,AX_AMT, FL_ON,FL_MODE,FL_MIX, HM_ON,HM_MODE,HM_MIX,
+         FBODY,FMUD,FMID,FPRES,FBRI,FAIR,QMUD,QMID,QPRES, CMODE,SMODE, HUMAN,FLEX, RV_ON,RV_MIX,RV_SIZE, DL_ON,DL_MIX,DL_TIME,DL_FB, MF_ON,MF_MODE,MF_MIX, AX_ON,AX_AMT, FL_ON,FL_MODE,FL_MIX, HM_ON,HM_MODE,HM_MIX, PRE_ON,PRE_TYPE,PRE_DRIVE,
          NOTE0, NUM=NOTE0+12 };
 
 struct Biquad {
@@ -74,7 +75,25 @@ struct Psola { float in[16384]={},out[16384]={},wt[16384]={}; long long n=0; dou
             syn+=T/r; }
         float y=0; if(o>=0){ int j=(int)(o&16383); y=out[j]/std::max(wt[j],0.5f); out[j]=wt[j]=0; } n++; return y; } };
 
+// analisis de la voz para el asistente: energia por bandas y dinamica
+struct Analysis { float band[7]={},loud=-60,dyn=0; };
+inline Analysis analyze(const std::vector<float>& x,double sr){
+    const int N=4096; Analysis r; std::vector<std::complex<float>> a(N); std::vector<double> P(N/2,0); std::vector<float> db;
+    for(size_t s=0;s+N<=x.size();s+=N/2){ double e=0;
+        for(int i=0;i<N;i++){ e+=x[s+i]*x[s+i]; a[i]=x[s+i]*(float)(0.5-0.5*cos(6.283185307*i/N)); }
+        float level=(float)(10*log10(e/N+1e-12)); if(level<-55) continue; db.push_back(level);
+        for(int i=1,j=0;i<N;i++){ int bit=N>>1; for(;j&bit;bit>>=1) j^=bit; j^=bit; if(i<j) std::swap(a[i],a[j]); }
+        for(int len=2;len<=N;len<<=1){ std::complex<float> wl=std::polar(1.f,-6.2831853f/len);
+            for(int i=0;i<N;i+=len){ std::complex<float> w=1; for(int j=0;j<len/2;j++){ auto u=a[i+j], v=a[i+j+len/2]*w; a[i+j]=u+v; a[i+j+len/2]=u-v; w*=wl; } } }
+        for(int i=0;i<N/2;i++) P[i]+=std::norm(a[i]); }
+    if(db.empty()) return r;
+    static const double ed[8]={160,320,640,1250,2500,5000,10000,16000}; float v[7];
+    for(int b=0;b<7;b++){ double s=1e-12; for(int i=0;i<N/2;i++){ double f=i*sr/N; if(f>=ed[b]&&f<ed[b+1]) s+=P[i]; } v[b]=(float)(10*log10(s)); }
+    for(int b=0;b<7;b++) r.band[b]=v[b]-v[2];
+    std::sort(db.begin(),db.end()); r.loud=db[db.size()*3/4]; r.dyn=db[db.size()*95/100]-db[db.size()/10]; return r; }
+
 struct Chain {
+    Biquad pls,phs;
     Psola voice,h1,h2; double T=200; int lat=1584,cur=-999; float r1[3]={},hg=0,m1=1,m2=1; float hist[12]={};
     Biquad axh,flh,fll; float crush=0; int cn=0;
     Space space; Biquad lp1,lp2,hi1,hi2,ax; float full=0,W=1440;
@@ -85,12 +104,13 @@ struct Chain {
     float f0=0,ratio=1,phase=0,env=0,senv=0;
     float slow=0,gr=0,dess=0,dcx=0,dcy=0,held=0; int lastNote=-999; // nuevo: opto, medidores, humanizar
 
-    void prepare(double s){ sr=s; lat=(int)(s*0.033); voice=h1=h2=Psola(); T=s/200; cur=-999; hg=0; axh=flh=fll=Biquad(); in.assign(2048,0); dl.assign((size_t)(sr*0.1),0); wide.assign((size_t)(sr*0.03),0);
+    void prepare(double s){ sr=s; lat=(int)(s*0.033); voice=h1=h2=Psola(); T=s/200; cur=-999; hg=0; axh=flh=fll=pls=phs=Biquad(); in.assign(2048,0); dl.assign((size_t)(sr*0.1),0); wide.assign((size_t)(sr*0.03),0);
         for(auto* b:{&hp,&mud,&pres,&sib,&bri,&body,&mid,&air}) *b=Biquad(); w=ww=count=0; f0=env=senv=phase=0; ratio=1; slow=gr=dess=dcx=dcy=held=0; lastNote=-999; sm.prepare(s); space.prepare(s); lp1=lp2=hi1=hi2=ax=Biquad(); full=0; W=(float)sr*0.03f; }
 
     void update(){ hp.design(0,sr,p[LOWCUT],0); mud.design(1,sr,p[FMUD],p[MUD],p[QMUD]); pres.design(1,sr,p[FPRES],p[PRES],p[QPRES]);
         { double w=6.283185307*5000/sr,c=cos(w),al=sin(w)/1.41421356; for(auto* f:{&lp1,&lp2}) f->set((1-c)/2,1-c,(1-c)/2,1+al,-2*c,1-al);
           for(auto* f:{&hi1,&hi2}) f->set((1+c)/2,-(1+c),(1+c)/2,1+al,-2*c,1-al); }
+        { int m=(int)p[PRE_TYPE]; pls.design(3,sr,200,m==1?2.5:m==0?0:1); phs.design(2,sr,7000,m==1?-1:m==3?2.5:m==2?0.5:0); }
         ax.design(2,sr,11000,p[AX_AMT]*12); axh.design(0,sr,6000,0);
         { int m=(int)p[FL_MODE]; flh.design(0,sr,m==0?450:m==1?220:120,0);
           double w=6.283185307*(m==0?3200:m==1?5500:9000)/sr,c=cos(w),al=sin(w)/1.6; fll.set((1-c)/2,1-c,(1-c)/2,1+al,-2*c,1-al); } bri.design(2,sr,p[FBRI],p[BRIGHT]); body.design(3,sr,p[FBODY],p[BODY]);
@@ -174,6 +194,8 @@ struct Chain {
         for(int i=0;i<n;i++){
             float x=R?0.5f*(L[i]+R[i]):L[i];
             x=p[TUNE_ON]>0.5f?tune(x):voice.run(x,T,1,lat);
+            if(p[PRE_ON]>0.5f){ int m=(int)p[PRE_TYPE]; float d=1+p[PRE_DRIVE]*(m==2?6.f:m==1?4.f:m==3?3.f:1.5f), tb=tanhf(m==2?0.35f:0.f);
+                x=(tanhf(x*d+(m==2?0.35f:0.f))-tb)/(d*(1-tb*tb))*(1+0.2f*p[PRE_DRIVE]); x=phs.run(pls.run(x)); }
             if(p[EQ1_ON]>0.5f) x=pres.run(mud.run(hp.run(x)));
             if(p[SOOTHE_ON]>0.5f) x=sm.run(x,p[SOOTHE_AMT]);
             if(p[COMP_ON]>0.5f) x=compress(x,att,rel); else gr=0;

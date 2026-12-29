@@ -9,7 +9,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S VozTotal/VozTotal -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake -S VozTotal -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel
       - uses: actions/upload-artifact@v4
         with:

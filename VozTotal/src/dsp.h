@@ -5,7 +5,7 @@
 
 enum P { TUNE_ON,KEY,SCALE,SPEED, DS_ON,DS_AMT, EQ1_ON,LOWCUT,MUD,PRES, COMP_ON,THRESH,RATIO,MAKEUP,
          SAT_ON,DRIVE, BRI_ON,BRIGHT, EQ2_ON,BODY,MID,AIR, ST_ON,WIDTH, OUT, SOOTHE_ON,SOOTHE_AMT,TUNE_AMT,
-         FBODY,FMUD,FMID,FPRES,FBRI,FAIR,QMUD,QMID,QPRES, CMODE,SMODE, HUMAN,FLEX, RV_ON,RV_MIX,RV_SIZE, DL_ON,DL_MIX,DL_TIME,DL_FB, MF_ON,MF_MODE,MF_MIX, AX_ON,AX_AMT,
+         FBODY,FMUD,FMID,FPRES,FBRI,FAIR,QMUD,QMID,QPRES, CMODE,SMODE, HUMAN,FLEX, RV_ON,RV_MIX,RV_SIZE, DL_ON,DL_MIX,DL_TIME,DL_FB, MF_ON,MF_MODE,MF_MIX, AX_ON,AX_AMT, FL_ON,FL_MODE,FL_MIX, HM_ON,HM_MODE,HM_MIX,
          NOTE0, NUM=NOTE0+12 };
 
 struct Biquad {
@@ -65,7 +65,18 @@ struct Space { // reverb, delay ping-pong y multi fx
         for(float* c:{&l,&r}){ float m=fabsf(*c); if(m>0.8f) *c=copysignf(0.8f+0.19f*tanhf((m-0.8f)/0.19f),*c); } }
 };
 
+// TD-PSOLA: cambia el tono copiando periodos enteros (mantiene los formantes)
+struct Psola { float in[16384]={},out[16384]={},wt[16384]={}; long long n=0; double syn=0,mark=0;
+    float run(float x,double T,double r,int lat){ in[n&16383]=x; long long o=n-lat;
+        while(syn<o+T){ while(mark<syn-T*0.5) mark+=T; while(mark>syn+T*0.5) mark-=T;
+            for(long long i=std::max(o,(long long)ceil(syn-T)); i<=syn+T; i++){ double q=i+mark-syn; long long a=(long long)floor(q); float f=(float)(q-a);
+                float h=(float)(0.5+0.5*cos(3.14159265*(i-syn)/T)); out[i&16383]+=h*(in[a&16383]*(1-f)+in[(a+1)&16383]*f); wt[i&16383]+=h; }
+            syn+=T/r; }
+        float y=0; if(o>=0){ int j=(int)(o&16383); y=out[j]/std::max(wt[j],0.5f); out[j]=wt[j]=0; } n++; return y; } };
+
 struct Chain {
+    Psola voice,h1,h2; double T=200; int lat=1584,cur=-999; float r1[3]={},hg=0,m1=1,m2=1; float hist[12]={};
+    Biquad axh,flh,fll; float crush=0; int cn=0;
     Space space; Biquad lp1,lp2,hi1,hi2,ax; float full=0,W=1440;
     Smoother sm; float level=0;
     double sr=48000; float p[NUM]={};
@@ -74,23 +85,29 @@ struct Chain {
     float f0=0,ratio=1,phase=0,env=0,senv=0;
     float slow=0,gr=0,dess=0,dcx=0,dcy=0,held=0; int lastNote=-999; // nuevo: opto, medidores, humanizar
 
-    void prepare(double s){ sr=s; in.assign(2048,0); dl.assign((size_t)(sr*0.1),0); wide.assign((size_t)(sr*0.03),0);
+    void prepare(double s){ sr=s; lat=(int)(s*0.033); voice=h1=h2=Psola(); T=s/200; cur=-999; hg=0; axh=flh=fll=Biquad(); in.assign(2048,0); dl.assign((size_t)(sr*0.1),0); wide.assign((size_t)(sr*0.03),0);
         for(auto* b:{&hp,&mud,&pres,&sib,&bri,&body,&mid,&air}) *b=Biquad(); w=ww=count=0; f0=env=senv=phase=0; ratio=1; slow=gr=dess=dcx=dcy=held=0; lastNote=-999; sm.prepare(s); space.prepare(s); lp1=lp2=hi1=hi2=ax=Biquad(); full=0; W=(float)sr*0.03f; }
 
     void update(){ hp.design(0,sr,p[LOWCUT],0); mud.design(1,sr,p[FMUD],p[MUD],p[QMUD]); pres.design(1,sr,p[FPRES],p[PRES],p[QPRES]);
         { double w=6.283185307*5000/sr,c=cos(w),al=sin(w)/1.41421356; for(auto* f:{&lp1,&lp2}) f->set((1-c)/2,1-c,(1-c)/2,1+al,-2*c,1-al);
           for(auto* f:{&hi1,&hi2}) f->set((1+c)/2,-(1+c),(1+c)/2,1+al,-2*c,1-al); }
-        ax.design(2,sr,13000,p[AX_AMT]*9); bri.design(2,sr,p[FBRI],p[BRIGHT]); body.design(3,sr,p[FBODY],p[BODY]);
+        ax.design(2,sr,11000,p[AX_AMT]*12); axh.design(0,sr,6000,0);
+        { int m=(int)p[FL_MODE]; flh.design(0,sr,m==0?450:m==1?220:120,0);
+          double w=6.283185307*(m==0?3200:m==1?5500:9000)/sr,c=cos(w),al=sin(w)/1.6; fll.set((1-c)/2,1-c,(1-c)/2,1+al,-2*c,1-al); } bri.design(2,sr,p[FBRI],p[BRIGHT]); body.design(3,sr,p[FBODY],p[BODY]);
         mid.design(1,sr,p[FMID],p[MID],p[QMID]); air.design(2,sr,p[FAIR],p[AIR]); }
 
     void detect(){ // YIN
         const int N=1024; int lo=(int)(sr/800), hi=std::min((int)(sr/80),2047-N); double sum=0; f0=0; float prev=1; bool dip=false; float cm[2048]; cm[0]=1;
         static thread_local std::vector<float> x; x.resize(2048);
         for(int i=0;i<2048;i++) x[i]=in[(count+i)&2047];
+        double pw=0; for(int i=1024;i<2048;i++) pw+=x[i]*x[i];
+        if(pw/1024<1.6e-5){ r1[0]=r1[1]=r1[2]=0; return; }
         for(int t=1;t<=hi;t++){ double d=0; for(int i=0;i<N;i++){ float e=x[2047-i]-x[2047-i-t]; d+=e*e; }
             sum+=d; float n=sum>1e-9?(float)(d*t/sum):1;
             if(dip && n>prev){ float d0=cm[t-2],d1=cm[t-1],d2=n, den=d0-2*d1+d2, off=fabsf(den)>1e-9f?0.5f*(d0-d2)/den:0;
-                f0=(float)(sr/(t-1+off)); return; }
+                r1[0]=r1[1]; r1[1]=r1[2]; r1[2]=(float)(sr/(t-1+off));
+                float a=r1[0],b=r1[1],c=r1[2]; f0=(a>0&&b>0)?std::max(std::min(a,b),std::min(std::max(a,b),c)):c;
+                hist[((int)lroundf(69+12*log2f(f0/440))%12+12)%12]+=1; return; }
             cm[t]=n; dip = t>lo && n<0.15f; prev=n; }
     }
 
@@ -104,29 +121,28 @@ struct Chain {
         for(int n=(int)note-6;n<=(int)note+7;n++)
             if(allowed(p,(n%12+12)%12) && fabsf(n-note)<bd){bd=fabsf(n-note);best=n;}
         if(best==-999) return f;
+        if(cur>0 && allowed(p,cur%12) && fabsf(cur-note)<bd+0.2f) best=cur; else cur=best;
         return 440*powf(2,(best-69)/12.f); }
 
-    float tap(float d){ int n=(int)dl.size(); float r=w-d; while(r<0) r+=n; int i=(int)r; float f=r-i;
-        return dl[i%n]*(1-f)+dl[(i+1)%n]*f; }
+    int step(int n,int k) const { if((int)p[SCALE]==0) return n+(k==2?4:k==-2?-3:7);
+        for(int left=k<0?-k:k, g=0; left>0 && g<30; g++){ n+=k<0?-1:1; if(allowed(p,(n%12+12)%12)) left--; } return n; }
 
     float tune(float x){
-        in[count&2047]=x; dl[w]=x; count=(count+1)&0xFFFFFF;
-        if((count&511)==0) detect();
-        float goal=1, slower=1;
-        if(f0>0){ float t=target(f0), amt=p[TUNE_AMT];
-            if(p[FLEX]>0){ float dist=fabsf(12*log2f(f0/t)), lim=1.2f-p[FLEX]*1.05f; // flex: respeta lo que cae lejos de la nota
-                if(dist>lim) amt*=std::max(0.f,1-(dist-lim)*4); }
+        in[count&2047]=x; count=(count+1)&0xFFFFFF;
+        if((count&255)==0) detect();
+        float goal=1, slower=1; int note=0;
+        if(f0>0){ T=sr/f0; float t=target(f0), amt=p[TUNE_AMT]; note=(int)lroundf(69+12*log2f(t/440));
+            if(p[FLEX]>0){ float dist=fabsf(12*log2f(f0/t)), lim=1.2f-p[FLEX]*1.05f; if(dist>lim) amt*=std::max(0.f,1-(dist-lim)*4); }
             goal=powf(t/f0,amt);
-            if(p[HUMAN]>0){ int n=(int)lroundf(69+12*log2f(t/440)); held=n==lastNote?held+1:0; lastNote=n;
-                if(held>(float)sr*0.2f) slower=1+p[HUMAN]*8; } } // humanizar: notas largas mas sueltas
-        float k=1-expf(-1.f/(float)(sr*(0.001+p[SPEED]*0.001)*slower));
+            if(p[HUMAN]>0){ held=note==lastNote?held+1:0; lastNote=note; if(held>(float)sr*0.2f) slower=1+p[HUMAN]*8; } }
+        float k=1-expf(-1.f/(float)(sr*(0.0005+p[SPEED]*0.001)*slower));
         ratio+=(goal-ratio)*k;
-        if(f0>0){ float T=(float)sr/f0, k_=std::max(1.f,roundf((float)sr*0.012f/T)); W+=(2*k_*T-W)*0.002f; }
-        phase+=(1-ratio)/W; phase-=floorf(phase);
-        float ph2=phase+0.5f; ph2-=floorf(ph2);
-        float g=sinf(3.14159265f*phase); g*=g;
-        float y=tap(2+phase*W)*g+tap(2+ph2*W)*(1-g);
-        w=(w+1)%(int)dl.size(); return y; }
+        float y=voice.run(x,T,ratio,lat);
+        if(p[HM_ON]>0.5f){ int m=(int)p[HM_MODE];
+            if(note){ m1=powf(2,(step(note,m==1?-2:m==2?4:2)-note)/12.f); m2=powf(2,(step(note,4)-note)/12.f); }
+            hg+=((f0>0?p[HM_MIX]:0)-hg)*0.002f;
+            float a=h1.run(x,T,ratio*m1,lat); if(m==3) a=0.7f*(a+h2.run(x,T,ratio*m2,lat)); y+=a*hg; }
+        return y; }
 
     // modo 0 limpio (el de siempre), 1 opto (suave, suelta en dos tiempos), 2 solido (mas agarre)
     float compress(float x,float att,float rel){
@@ -157,23 +173,26 @@ struct Chain {
         float att=expf(-1.f/(float)(sr*0.005)), rel=expf(-1.f/(float)(sr*0.12));
         for(int i=0;i<n;i++){
             float x=R?0.5f*(L[i]+R[i]):L[i];
-            if(p[TUNE_ON]>0.5f) x=tune(x);
+            x=p[TUNE_ON]>0.5f?tune(x):voice.run(x,T,1,lat);
             if(p[EQ1_ON]>0.5f) x=pres.run(mud.run(hp.run(x)));
             if(p[SOOTHE_ON]>0.5f) x=sm.run(x,p[SOOTHE_AMT]);
-            { float lo=lp2.run(lp1.run(x)), h=hi2.run(hi1.run(x)), g=1;
-                float ha=fabsf(h), fa=fabsf(lo+h);
-                senv+=(ha-senv)*(ha>senv?0.04f:0.0006f); full+=(fa-full)*(fa>full?0.04f:0.0006f);
-                if(p[DS_ON]>0.5f){ float rel_=senv/(full+1e-6f); if(rel_>0.35f && senv>0.004f) g=powf(10,-std::min(1.f,(rel_-0.35f)*2.5f)*p[DS_AMT]*14/20); }
-                dess=1-g; x=lo+h*g; }
             if(p[COMP_ON]>0.5f) x=compress(x,att,rel); else gr=0;
             if(p[SAT_ON]>0.5f) x=saturate(x);
             if(p[BRI_ON]>0.5f) x=bri.run(x);
             if(p[EQ2_ON]>0.5f) x=air.run(mid.run(body.run(x)));
+            if(p[AX_ON]>0.5f){ float h=axh.run(x); x=ax.run(x)+tanhf(h*5)*p[AX_AMT]*0.12f; }
+            { float lo=lp2.run(lp1.run(x)), h=hi2.run(hi1.run(x)), g=1;
+                float ha=fabsf(h), fa=fabsf(lo+h);
+                senv+=(ha-senv)*(ha>senv?0.08f:0.001f); full+=(fa-full)*(fa>full?0.08f:0.001f);
+                if(p[DS_ON]>0.5f){ float q=senv/(full+1e-6f); if(q>0.28f && senv>0.003f) g=powf(10,-std::min(1.f,(q-0.28f)*3)*p[DS_AMT]*24/20); }
+                dess=1-g; x=lo+h*g; }
+            if(p[FL_ON]>0.5f){ int m=(int)p[FL_MODE]; float y=fll.run(flh.run(x));
+                if(m==1){ if(++cn>=4){ cn=0; crush=y; } y=crush; }
+                y=tanhf(y*(m==2?12.f:3.f))*(m==2?0.3f:0.45f); x+=(y-x)*p[FL_MIX]; }
             x*=powf(10,p[OUT]/20);
             wide[ww]=x; int N=(int)wide.size(); float d=wide[(ww+N-(int)(sr*0.012))%N]; ww=(ww+1)%N;
             float s=(R&&p[ST_ON]>0.5f)?d*p[WIDTH]*0.5f:0;
-            level=std::max(fabsf(x),level*0.9997f); float l=x+s, r=x-s; if(p[AX_ON]>0.5f){ float m=ax.run(x), e=m+tanhf((m-x)*3)*p[AX_AMT]*0.15f-x; l+=e; r+=e; }
-            space.run(p,l,r); if(R){ L[i]=l; R[i]=r; } else L[i]=0.5f*(l+r);
+            level=std::max(fabsf(x),level*0.9997f); float l=x+s, r=x-s; space.run(p,l,r); if(R){ L[i]=l; R[i]=r; } else L[i]=0.5f*(l+r);
         }
     }
 };

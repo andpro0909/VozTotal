@@ -1,8 +1,8 @@
 // FX-SALT - interfaz
 namespace ui {
-const Colour bg(0xff0b0e14), card(0xff171d27), line(0xff2d3747), ink(0xffeef3f8), dim(0xff94a3b5),
-             screen(0xff111b26), screen2(0xff1b2937), sdim(0xff8fa3b5), teal(0xff0fa893), mint(0xff48eed0),
-             coral(0xffe5604a), violet(0xff6f5ce6), amber(0xffd98a12), cream(0xff2b231d);
+const Colour bg(0xffe9ebef), card(0xffffffff), line(0xffd8dde4), ink(0xff151b23), dim(0xff5b6673),
+             screen(0xfff6f7f9), screen2(0xffd5dbe3), sdim(0xff6b7684), teal(0xff1464d2), mint(0xff1464d2),
+             coral(0xff1464d2), violet(0xff1464d2), amber(0xffc77a00), cream(0xfffbfaf7);
 inline String tr(const char* s){ return String::fromUTF8(s); }
 inline Font font(float h,bool bold=false){ return Font(h,bold?Font::bold:Font::plain); }
 inline void set(AudioProcessorValueTreeState& s,P id,float v){ auto* q=s.getParameter(defs[id].id); q->setValueNotifyingHost(q->convertTo0to1(v)); }
@@ -40,17 +40,17 @@ struct Look : LookAndFeel_V4 {
             for(int i=0;i<=10;i++){ float t=a0+(a1-a0)*i/10; g.setColour(ui::ink.withAlpha(0.6f));
                 g.drawLine(c.x+std::sin(t)*(r-4),c.y-std::cos(t)*(r-4),c.x+std::sin(t)*r,c.y-std::cos(t)*r,1.3f); }
             float k=r-7; g.setColour(Colours::black.withAlpha(0.22f)); g.fillEllipse(c.x-k,c.y-k+3,2*k,2*k);
-            disc(k,Colour(0xfffdfdfd),Colour(0xff8d969c)); disc(k*0.78f,Colour(0xff3a4149),Colour(0xff0e1216));
-            pointer(k*0.2f,k*0.76f,3.2f,Colours::white); return; }
+            disc(k,Colour(0xfffdfdfd),Colour(0xff8d969c)); disc(k*0.78f,Colour(0xffffffff),Colour(0xffe1e5ea));
+            pointer(k*0.2f,k*0.76f,3.2f,ui::ink); return; }
         bool dark=skin==1; float th=jmax(3.f,r*0.11f);
         float from=a0; if(s.getMinimum()<0 && s.getMaximum()>0) from=a0+(float)s.valueToProportionOfLength(0.0)*(a1-a0);
         if(inverse) from=a0;
-        arc(r,a0,a1,th,dark?Colour(0xff31445a):ui::line);
+        arc(r,a0,a1,th,ui::line);
         arc(r,jmin(from,a),jmax(from,a),th*2.4f,col.withAlpha(0.22f)); arc(r,jmin(from,a),jmax(from,a),th,col);
         float k=r-th-3;
         g.setColour(Colours::black.withAlpha(dark?0.4f:0.14f)); g.fillEllipse(c.x-k,c.y-k+3,2*k,2*k);
-        if(dark) disc(k,Colour(0xff3d5066),Colour(0xff17222f)); else disc(k,Colour(0xff55637a),Colour(0xff171e29));
-        pointer(k*0.45f,k*0.86f,jmax(2.4f,k*0.11f),dark?Colours::white:ui::ink); }
+        disc(k,Colour(0xffffffff),Colour(0xffdfe3e9));
+        pointer(k*0.45f,k*0.86f,jmax(2.4f,k*0.11f),ui::ink); }
 
     void drawToggleButton(Graphics& g,ToggleButton& b,bool,bool) override {
         auto r=b.getLocalBounds().toFloat().withSizeKeepingCentre(30,16); bool on=b.getToggleState();
@@ -66,7 +66,7 @@ struct Seg : Component {
         at=std::make_unique<ParameterAttachment>(*s.getParameter(defs[id].id),[this](float v){ value=roundToInt(v); repaint(); });
         at->sendInitialUpdate(); setMouseCursor(MouseCursor::PointingHandCursor); }
     void paint(Graphics& g) override { float w=getWidth()/(float)items.size(), h=(float)getHeight();
-        g.setColour(Colour(0xff0f141c)); g.fillRoundedRectangle(getLocalBounds().toFloat(),2);
+        g.setColour(Colour(0xffeceef2)); g.fillRoundedRectangle(getLocalBounds().toFloat(),2);
         for(int i=0;i<items.size();i++){ Rectangle<float> r(i*w,0,w,h);
             if(i==value){ g.setColour(col); g.fillRoundedRectangle(r.reduced(1.5f),2); }
             g.setColour(i==value?Colours::white:ui::ink); g.setFont(ui::font(12,true)); g.drawText(items[i],r,Justification::centred); } }
@@ -87,9 +87,9 @@ struct Keys : Component {
         float p[NUM]={}; for(int i=0;i<NUM;i++) p[i]=proc.get((P)i);
         for(int pass=0;pass<2;pass++) for(int pc=0;pc<12;pc++){ if(isBlack(pc)!=(pass==1)) continue;
             auto r=keyRect(pc); bool on=Chain::allowed(p,pc), now=pc==sung, bk=isBlack(pc);
-            Colour c=now?ui::mint:on?(bk?Colour(0xff157f71):Colour(0xffd4f4ee)):(bk?Colour(0xff25303b):Colour(0xff8793a0));
+            Colour c=now?ui::mint:on?(bk?Colour(0xff0e4a99):Colour(0xffd5e5fa)):(bk?Colour(0xff25303b):Colour(0xff8793a0));
             g.setColour(c); g.fillRoundedRectangle(r,4); g.setColour(ui::screen); g.drawRoundedRectangle(r,4,1.5f);
-            g.setColour(now?ui::screen:bk?Colours::white:ui::screen); g.setFont(ui::font(bk?10.f:12.f,true));
+            g.setColour((now||bk)?Colours::white:ui::ink); g.setFont(ui::font(bk?10.f:12.f,true));
             g.drawText(names[pc],r.withTrimmedTop(r.getHeight()-18),Justification::centred); } }
     void mouseDown(const MouseEvent& e) override {
         float p[NUM]={}; for(int i=0;i<NUM;i++) p[i]=proc.get((P)i);
@@ -132,7 +132,7 @@ struct EqGraph : Component {
         const std::pair<double,const char*> fm[]={{50,"50"},{100,"100"},{200,"200"},{500,"500"},{1000,"1k"},{2000,"2k"},{5000,"5k"},{10000,"10k"}};
         for(auto& m:fm){ float x=xOf(m.first); g.setColour(ui::screen2.brighter(0.1f)); g.fillRect(x,2.f,1.f,H-4);
             g.setColour(ui::sdim); g.drawText(m.second,(int)x+3,(int)H-15,34,12,Justification::left); }
-        for(int db:{-12,-6,0,6,12}){ g.setColour(db==0?Colour(0xff40556b):ui::screen2.brighter(0.1f)); g.fillRect(2.f,yOf((float)db),W-4,1.f);
+        for(int db:{-12,-6,0,6,12}){ g.setColour(db==0?Colour(0xffaab4c0):ui::screen2.brighter(0.1f)); g.fillRect(2.f,yOf((float)db),W-4,1.f);
             g.setColour(ui::sdim); g.drawText((db>0?"+":"")+String(db),(int)W-30,(int)yOf((float)db)-12,26,12,Justification::right); }
         Path sp; sp.startNewSubPath(0,H);
         for(float x=0;x<=W;x+=3){ int a=jlimit(1,FFT/2-1,(int)(hzAt(x)*FFT/sr)), b=jlimit(a,FFT/2-1,(int)(hzAt(x+3)*FFT/sr));
@@ -147,11 +147,11 @@ struct EqGraph : Component {
                 float y=jlimit(1.f,H-1,yOf(db)); if(x==0) p.startNewSubPath(x,y); else p.lineTo(x,y); } return p; };
         if(on[sel]){ Path f=trace(sel); f.lineTo(W,yOf(0)); f.lineTo(0,yOf(0)); f.closeSubPath();
             g.setColour(Colour(bands()[sel].col).withAlpha(0.22f)); g.fillPath(f); }
-        g.setColour(Colours::white); g.strokePath(trace(-1),PathStrokeType(2.2f));
+        g.setColour(ui::ink); g.strokePath(trace(-1),PathStrokeType(2.2f));
         for(int i=0;i<N;i++){ auto n=node(i); Colour c=on[i]?Colour(bands()[i].col):ui::sdim;
             if(i==sel){ g.setColour(c.withAlpha(0.3f)); g.fillEllipse(n.x-14,n.y-14,28,28); }
             g.setColour(c); g.fillEllipse(n.x-8,n.y-8,16,16);
-            g.setColour(ui::screen); g.setFont(ui::font(11,true)); g.drawText(String(i+1),(int)n.x-8,(int)n.y-8,16,16,Justification::centred); }
+            g.setColour(ui::ink); g.setFont(ui::font(11,true)); g.drawText(String(i+1),(int)n.x-8,(int)n.y-8,16,16,Justification::centred); }
 
         auto& b=bands()[sel]; float f=proc.get(b.f);
         String t=String(b.name)+"   "+(f<1000?String(roundToInt(f))+" Hz":String(f/1000,2)+" kHz");
@@ -176,16 +176,17 @@ struct EqGraph : Component {
 
 struct Panel { const char* title; int on; int x,y,w,h; uint32 col; };
 static const Panel panels[]={
- {"SALT Tune Artist",TUNE_ON,16,80,1148,262,0xff48eed0},
- {"Ecualizador",EQ1_ON,16,350,876,262,0xff0fa893},
- {"Smoothie",SOOTHE_ON,900,350,264,262,0xff6f5ce6},
- {"Compresor",COMP_ON,16,620,460,166,0xffe5604a},
- {"Saturaci\xc3\xb3n",SAT_ON,484,620,236,166,0xffd98a12},
- {"De-esser",DS_ON,728,620,124,166,0xff0fa893},
- {"Est\xc3\xa9reo",ST_ON,860,620,112,166,0xff6f5ce6},
- {"Salida",-1,980,620,184,166,0xffffc857},
- {"Reverb",RV_ON,1180,80,364,220,0xff4da3ff},{"Delay",DL_ON,1180,308,364,230,0xff48eed0},
- {"Multi FX",MF_ON,1180,546,364,200,0xffff6ad5},{"Aire",AX_ON,1180,754,364,228,0xff9fe8ff}};
+ {"SALT Tune Artist",TUNE_ON,16,80,1148,262,0xff1464d2},
+ {"Ecualizador",EQ1_ON,16,350,876,262,0xff1464d2},
+ {"Smoothie",SOOTHE_ON,900,350,264,262,0xff1464d2},
+ {"Compresor",COMP_ON,16,620,460,166,0xff1464d2},
+ {"Saturaci\xc3\xb3n",SAT_ON,484,620,236,166,0xff1464d2},
+ {"De-esser",DS_ON,728,620,124,166,0xff1464d2},
+ {"Est\xc3\xa9reo",ST_ON,860,620,112,166,0xff1464d2},
+ {"Salida",-1,980,620,184,166,0xff1464d2},
+ {"Reverb",RV_ON,1180,80,364,150,0xff1464d2},{"Delay",DL_ON,1180,238,364,170,0xff1464d2},
+ {"Multi FX",MF_ON,1180,416,364,108,0xff1464d2},{"Aire",AX_ON,1180,764,364,218,0xff1464d2},
+ {"Flavor",FL_ON,1180,532,364,108,0xff1464d2},{"Armonia",HM_ON,1180,648,364,108,0xff1464d2}};
 
 struct Knob { P id; const char* name; int panel,x,y,w,h,skin; };
 static const Knob knobList[]={
@@ -197,9 +198,10 @@ static const Knob knobList[]={
  {DS_AMT,"Cantidad",5,740,664,84,92,0},
  {WIDTH,"Anchura",6,870,664,92,100,0},
  {OUT,"Volumen",7,990,664,100,100,0},
- {RV_MIX,"Mezcla",8,1232,150,112,120,0},{RV_SIZE,"Cola",8,1380,150,112,120,0},
- {DL_MIX,"Mezcla",9,1196,386,100,110,0},{DL_TIME,"Tiempo",9,1312,386,100,110,0},{DL_FB,"Repetir",9,1428,386,100,110,0},
- {MF_MIX,"Mezcla",10,1310,630,104,108,0},{AX_AMT,"Aire",11,1282,814,160,156,0}};
+ {RV_MIX,"Mezcla",8,1232,126,112,98,0},{RV_SIZE,"Cola",8,1380,126,112,98,0},
+ {DL_MIX,"Mezcla",9,1196,290,100,104,0},{DL_TIME,"Tiempo",9,1312,290,100,104,0},{DL_FB,"Repetir",9,1428,290,100,104,0},
+ {MF_MIX,"Mezcla",10,1424,446,90,74,0},{AX_AMT,"Aire",11,1290,830,144,140,0},
+ {FL_MIX,"Mezcla",12,1424,562,90,74,0},{HM_MIX,"Nivel",13,1424,678,90,74,0}};
 
 // lienzo fijo de 1180x796; el editor lo escala al tamano de la ventana
 struct Panelboard : Component {
@@ -209,21 +211,25 @@ struct Panelboard : Component {
     TextEditor box; Label msg; OwnedArray<Slider> knobs; OwnedArray<ToggleButton> toggles;
     OwnedArray<AudioProcessorValueTreeState::SliderAttachment> sa; OwnedArray<AudioProcessorValueTreeState::ButtonAttachment> ba;
     std::unique_ptr<AudioProcessorValueTreeState::ComboBoxAttachment> ka,ca;
-    Keys keys; EqGraph eq; Seg cmode,smode,mfmode; Slider reduction, ratio; std::unique_ptr<ParameterAttachment> thr;
+    Keys keys; EqGraph eq; Seg cmode,smode,mfmode,flmode,hmmode; Slider reduction, ratio; std::unique_ptr<ParameterAttachment> thr;
     std::unique_ptr<AudioProcessorValueTreeState::SliderAttachment> ratioAt;
     bool waiting=false; int ticks=0, holdTicks=0; float shownCents=0, meterDb=-60, holdDb=-60, shownGr=0;
 
     Panelboard(Proc& p):proc(p),keys(p),eq(p),
         cmode(p.state,CMODE,{"Limpio","Opto",ui::tr("S\xc3\xb3lido")},ui::coral),
         smode(p.state,SMODE,{"Cinta",ui::tr("V\xc3\xa1lvula"),"Transistor"},ui::amber),
-        mfmode(p.state,MF_MODE,{"Doubler","Chorus","Autopan"},ui::violet){
-        addAndMakeVisible(mfmode); mfmode.setBounds(1204,592,316,24);
+        mfmode(p.state,MF_MODE,{"Doubler","Chorus","Autopan"},ui::violet),
+        flmode(p.state,FL_MODE,{"Telefono","Radio","Sucio"},ui::coral),
+        hmmode(p.state,HM_MODE,{"3 arriba","3 abajo","Quinta","Acorde"},ui::violet){
+        addAndMakeVisible(mfmode); mfmode.setBounds(1192,460,224,24);
+        addAndMakeVisible(flmode); flmode.setBounds(1192,576,224,24);
+        addAndMakeVisible(hmmode); hmmode.setBounds(1192,692,224,24); ai.setButtonText("ASISTENTE");
         for(auto* c:std::initializer_list<Component*>{&style,&prev,&next,&key,&scale,&ai,&send,&notes,&box,&msg,&keys,&eq,&cmode,&smode,&reduction,&ratio}) addAndMakeVisible(c);
         style.setBounds(206,18,252,32); prev.setBounds(176,18,28,32); next.setBounds(460,18,28,32);
         ai.setBounds(502,18,170,32); box.setBounds(684,18,400,32); send.setBounds(1092,18,72,32);
         msg.setBounds(498,52,666,22); msg.setFont(ui::font(13));
-        ai.setColour(TextButton::buttonColourId,ui::violet); ai.setColour(TextButton::textColourOffId,Colours::white);
-        send.setColour(TextButton::buttonColourId,ui::teal); send.setColour(TextButton::textColourOffId,Colours::white);
+        ai.setColour(TextButton::buttonColourId,ui::ink); ai.setColour(TextButton::textColourOffId,Colours::white);
+        send.setColour(TextButton::buttonColourId,ui::ink); send.setColour(TextButton::textColourOffId,Colours::white);
         box.setFont(ui::font(14)); box.setIndents(10,8);
         box.setTextToShowWhenEmpty(ui::tr("Pide: m\xc3\xa1s brillo, menos graves..."),ui::dim);
         style.setTextWhenNothingSelected("Estilo de artista...");
@@ -271,14 +277,14 @@ struct Panelboard : Component {
         send.onClick=[this]{ msg.setText(proc.ask(box.getText()),dontSendNotification); };
         box.onReturnKey=send.onClick;
         for(int i=0;i<(int)styles.size();i++){ auto* t=wall.add(new TextButton(Proc::shortName(i))); addAndMakeVisible(t);
-            t->setBounds(26+(i%8)*141,826+(i/8)*26,138,23); t->setColour(TextButton::buttonColourId,Colour(0xff222b39));
-            t->setColour(TextButton::buttonOnColourId,ui::violet); t->setColour(TextButton::textColourOnId,Colours::white);
+            t->setBounds(26+(i%8)*141,826+(i/8)*26,138,23); t->setColour(TextButton::buttonColourId,Colour(0xfff0f2f5));
+            t->setColour(TextButton::buttonOnColourId,ui::ink); t->setColour(TextButton::textColourOnId,Colours::white);
             t->onClick=[this,i]{ proc.applyStyle(styles[(size_t)i]); msg.setText("Estilo "+Proc::shortName(i),dontSendNotification); }; }
         setSize(W,H); refresh(); }
 
     void dress(Slider& s,int skin,Colour col,int w,const char* name){
         s.getProperties().set("skin",skin); s.setColour(Slider::rotarySliderFillColourId,col);
-        s.setColour(Slider::textBoxTextColourId,skin==1?Colours::white:ui::ink);
+        s.setColour(Slider::textBoxTextColourId,ui::ink);
         s.setTextBoxStyle(Slider::TextBoxBelow,false,w,18); s.setTitle(ui::tr(name)); addAndMakeVisible(s); }
     void parentHierarchyChanged() override { for(auto* s:knobs) s->sendLookAndFeelChange(); reduction.sendLookAndFeelChange(); ratio.sendLookAndFeelChange(); }
 
@@ -313,21 +319,19 @@ struct Panelboard : Component {
 
     void paint(Graphics& g) override {
         using namespace ui;
-        g.setGradientFill(ColourGradient(Colour(0xff1a2030),0,0,bg,0,(float)H,false)); g.fillAll();
+        g.setGradientFill(ColourGradient(Colour(0xfff5f6f8),0,0,bg,0,(float)H,false)); g.fillAll();
         auto plate=[&](Rectangle<float> r,Colour top,Colour accent){
-            g.setColour(Colours::black.withAlpha(0.45f)); g.fillRoundedRectangle(r.translated(0,4),2);
-            g.setGradientFill(ColourGradient(top.brighter(0.12f),0,r.getY(),top.darker(0.35f),0,r.getBottom(),false)); g.fillRoundedRectangle(r,2);
-            g.setColour(accent.withAlpha(0.55f)); g.drawRoundedRectangle(r.reduced(0.5f),2,1.3f);
-            g.setGradientFill(ColourGradient(accent,r.getX(),0,accent.withAlpha(0.0f),r.getRight(),0,false)); g.fillRect(r.getX()+12,r.getY()+1,r.getWidth()-24,3.0f);
-            for(float x:{r.getX()+5,r.getRight()-11}){ g.setColour(Colour(0xff6b7686)); g.fillEllipse(x,r.getBottom()-11,6,6);
-                g.setColour(Colour(0xff11151c)); g.drawLine(x+1,r.getBottom()-8,x+5,r.getBottom()-8,1.2f); } };
+            g.setColour(Colours::black.withAlpha(0.08f)); g.fillRoundedRectangle(r.translated(0,4),2);
+            g.setGradientFill(ColourGradient(top.brighter(0.12f),0,r.getY(),top.darker(0.025f),0,r.getBottom(),false)); g.fillRoundedRectangle(r,2);
+            g.setColour(line); g.drawRoundedRectangle(r.reduced(0.5f),2,1.3f);
+            g.setColour(accent); g.fillRect(r.getX()+12,r.getY()+25,22.0f,2.0f); };
         plate({16.0f,794.0f,1148.0f,188.0f},card,violet);
         g.setColour(ink); g.setFont(font(15,true)); g.drawText("ARTISTAS  -  pulsa uno",30,802,300,18,Justification::left);
-        g.setGradientFill(ColourGradient(mint,18,14,violet,170,54,false)); g.setFont(Font(32.0f,Font::bold)); g.drawText("FX-SALT",18,14,156,40,Justification::left);
+        g.setColour(ink); g.setFont(Font(32.0f,Font::bold)); g.drawText("FX-SALT",18,14,156,40,Justification::left);
         g.setColour(sdim); g.setFont(font(13,true)); g.drawText("9keey stu",20,54,150,16,Justification::left);
-        for(int i=0;i<12;i++){ auto& q=panels[i]; Rectangle<float> r((float)q.x,(float)q.y,(float)q.w,(float)q.h);
+        for(int i=0;i<14;i++){ auto& q=panels[i]; Rectangle<float> r((float)q.x,(float)q.y,(float)q.w,(float)q.h);
             plate(r,i==0?screen:i==3?cream:card,Colour(q.col));
-            g.setColour(i==0?Colours::white:ink); g.setFont(font(15,true));
+            g.setColour(ink); g.setFont(font(15,true));
             g.drawText(tr(q.title),q.x+(q.on<0?14:46),q.y+9,200,18,Justification::left); }
         g.setFont(font(13,true));
         for(auto& k:knobList){ g.setColour(k.skin==1?sdim:dim); g.drawText(tr(k.name),k.x,k.y-16,k.w,15,Justification::centred); }
@@ -340,14 +344,14 @@ struct Panelboard : Component {
         float f=proc.chain.f0, cx=590, cy=182; bool on=proc.get(TUNE_ON)>0.5f, has=on&&f>0;
         String note="--"; float cents=0;
         if(has){ float m=69+12*std::log2(f/440); int n=roundToInt(m); note=names[((n%12)+12)%12]; cents=(m-n)*100; }
-        shownCents+=(cents-shownCents)*0.35f; bool inTune=has&&std::abs(shownCents)<8; Colour c=inTune?mint:Colour(0xffffd27a);
+        shownCents+=(cents-shownCents)*0.35f; bool inTune=has&&std::abs(shownCents)<8; Colour c=inTune?mint:Colour(0xffc77a00);
         for(int i=0;i<41;i++){ float a=(i-20)*0.1f; bool lit=has&&std::abs((i-20)*2.5f-shownCents)<3.8f;
             float r0=72, r1=lit?92.f:(i==20?89.f:82.f);
-            g.setColour(lit?c:(i==20?sdim:Colour(0xff31445a)));
+            g.setColour(lit?c:(i==20?sdim:Colour(0xffd5dbe3)));
             g.drawLine(cx+std::sin(a)*r0,cy-std::cos(a)*r0,cx+std::sin(a)*r1,cy-std::cos(a)*r1,lit?4.5f:2.f); }
-        g.setGradientFill(ColourGradient(has?Colour(0xff17525a):screen2,cx,cy,screen,cx,cy+68,true)); g.fillEllipse(cx-64,cy-64,128,128);
-        g.setColour(has?c:Colour(0xff31445a)); g.drawEllipse(cx-64,cy-64,128,128,2.5f);
-        g.setColour(has?Colours::white:sdim); g.setFont(font(48,true)); g.drawText(note,(int)cx-64,(int)cy-34,128,50,Justification::centred);
+        g.setGradientFill(ColourGradient(has?Colour(0xffdce9fb):screen2,cx,cy,screen,cx,cy+68,true)); g.fillEllipse(cx-64,cy-64,128,128);
+        g.setColour(has?c:Colour(0xffd5dbe3)); g.drawEllipse(cx-64,cy-64,128,128,2.5f);
+        g.setColour(has?ink:sdim); g.setFont(font(48,true)); g.drawText(note,(int)cx-64,(int)cy-34,128,50,Justification::centred);
         int ct=roundToInt(shownCents);
         String t=!on?String("apagado"):!has?String("canta algo"):inTune?String("afinado"):(ct>0?"+":"")+String(ct)+" cents";
         g.setColour(has?c:sdim); g.setFont(font(13,true)); g.drawText(t,(int)cx-55,(int)cy+20,110,18,Justification::centred);
@@ -359,7 +363,7 @@ struct Panelboard : Component {
         bool on=proc.get(SOOTHE_ON)>0.5f; Path p; p.startNewSubPath(920,404);
         for(int i=0;i<Smoother::B;i++){ float v=on?jlimit(0.f,1.f,proc.chain.sm.red[i]):0; p.lineTo(920.f+i*9.7f,404+v*68); }
         p.lineTo(1143,404); Path fill(p); fill.closeSubPath();
-        g.setColour(violet.withAlpha(0.55f)); g.fillPath(fill); g.setColour(Colour(0xffb6a9ff)); g.strokePath(p,PathStrokeType(2,PathStrokeType::curved));
+        g.setColour(violet.withAlpha(0.55f)); g.fillPath(fill); g.setColour(Colour(0xff1464d2)); g.strokePath(p,PathStrokeType(2,PathStrokeType::curved));
         g.setColour(sdim); g.setFont(font(11)); g.drawText("200 Hz",920,474,60,12,Justification::left); g.drawText("12 kHz",1084,474,60,12,Justification::right); }
 
     void drawVu(Graphics& g){
@@ -379,11 +383,11 @@ struct Panelboard : Component {
     void drawSat(Graphics& g){
         using namespace ui;
         g.setColour(screen); g.fillRoundedRectangle(496,656,92,90,8);
-        g.setColour(Colour(0xff31445a)); g.drawHorizontalLine(701,500,584); g.drawVerticalLine(542,660,742);
+        g.setColour(Colour(0xffd5dbe3)); g.drawHorizontalLine(701,500,584); g.drawVerticalLine(542,660,742);
         bool on=proc.get(SAT_ON)>0.5f; float d=proc.get(DRIVE); int m=roundToInt(proc.get(SMODE));
         Path p; for(int i=0;i<=80;i++){ float x=(i-40)/40.f, y=on?Chain::shape(x,d,m):x; float py=701-jlimit(-1.2f,1.2f,y)*34;
             if(i==0) p.startNewSubPath(502.f+i,py); else p.lineTo(502.f+i,py); }
-        g.setColour(Colour(0xffffc15c)); g.strokePath(p,PathStrokeType(2.2f)); }
+        g.setColour(Colour(0xffc77a00)); g.strokePath(p,PathStrokeType(2.2f)); }
 
     void drawDess(Graphics& g){
         using namespace ui;
@@ -405,7 +409,7 @@ struct Editor : AudioProcessorEditor, Timer {
         setLookAndFeel(&look); addAndMakeVisible(board);
         setResizable(true,true); setResizeLimits(940,598,2340,1488);
         getConstrainer()->setFixedAspectRatio((double)Panelboard::W/Panelboard::H);
-        setSize(1320,roundToInt(1320.0*Panelboard::H/Panelboard::W)); startTimerHz(24); }
+        setSize(1100,roundToInt(1100.0*Panelboard::H/Panelboard::W)); startTimerHz(24); }
     ~Editor() override { setLookAndFeel(nullptr); }
     void resized() override { board.setTransform(AffineTransform::scale(getWidth()/(float)Panelboard::W)); }
     void paint(Graphics& g) override { g.fillAll(ui::bg); }

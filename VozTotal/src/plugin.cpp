@@ -23,6 +23,8 @@ static const Def defs[NUM]={
  {"dl_on","Delay ON",0,1,1,1},{"dl_mix","Delay",0,1,0.1f,0},{"dl_time","Delay: tiempo",60,700,250,0},{"dl_fb","Delay: repeticiones",0,0.8f,0.3f,0},
  {"mf_on","Multi FX ON",0,1,1,1},{"mf_mode","Multi FX: modo",0,2,0,7},{"mf_mix","Multi FX",0,1,0.2f,0},
  {"ax_on","Aire ON",0,1,1,1},{"ax","Aire",0,1,0.3f,0},
+ {"fl_on","Flavor ON",0,1,0,1},{"fl_mode","Flavor: modo",0,2,0,8},{"fl_mix","Flavor",0,1,0.5f,0},
+ {"hm_on","Armonia ON",0,1,0,1},{"hm_mode","Armonia: tipo",0,3,0,9},{"hm_mix","Armonia",0,1,0.35f,0},
  {"n0","Nota Do",0,2,0,6},{"n1","Nota Do#",0,2,0,6},{"n2","Nota Re",0,2,0,6},{"n3","Nota Re#",0,2,0,6},{"n4","Nota Mi",0,2,0,6},{"n5","Nota Fa",0,2,0,6},
  {"n6","Nota Fa#",0,2,0,6},{"n7","Nota Sol",0,2,0,6},{"n8","Nota Sol#",0,2,0,6},{"n9","Nota La",0,2,0,6},{"n10","Nota La#",0,2,0,6},{"n11","Nota Si",0,2,0,6}};
 
@@ -98,6 +100,8 @@ public:
             else if(d.type==3) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Cromatica","Mayor","Menor"},0));
             else if(d.type==4) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Limpio","Opto","Solido"},(int)d.def));
             else if(d.type==5) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Cinta","Valvula","Transistor"},(int)d.def));
+            else if(d.type==8) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Telefono","Radio","Sucio"},0));
+            else if(d.type==9) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"3 arriba","3 abajo","Quinta","Acorde"},0));
             else if(d.type==7) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Doubler","Chorus","Autopan"},0));
             else if(d.type==6) l.add(std::make_unique<AudioParameterChoice>(id,d.name,StringArray{"Auto","Si","No"},0));
             else l.add(std::make_unique<AudioParameterFloat>(id,d.name,NormalisableRange<float>(d.lo,d.hi,0.01f),d.def)); }
@@ -108,7 +112,7 @@ public:
 
     void set(P i,float v){ auto* q=state.getParameter(defs[i].id); q->beginChangeGesture(); q->setValueNotifyingHost(q->convertTo0to1(v)); q->endChangeGesture(); }
 
-    void prepareToPlay(double sr,int) override { chain.prepare(sr); fl.design(0,sr,150,0); fs.design(0,sr,5500,0); fa.design(0,sr,11000,0); }
+    void prepareToPlay(double sr,int) override { chain.prepare(sr); setLatencySamples(chain.lat); fl.design(0,sr,150,0); fs.design(0,sr,5500,0); fa.design(0,sr,11000,0); }
     void releaseResources() override {}
     bool isBusesLayoutSupported(const BusesLayout& b) const override {
         auto o=b.getMainOutputChannelSet(); return (o==AudioChannelSet::mono()||o==AudioChannelSet::stereo()) && b.getMainInputChannelSet()==o; }
@@ -133,10 +137,11 @@ public:
             {BODY,s.body},{MID,0},{AIR,s.air},{WIDTH,s.width},{SOOTHE_AMT,s.smooth},{DS_AMT,s.ds}};
         for(auto& q:v) set(q.first,q.second);
         for(auto i:{RV_ON,DL_ON,MF_ON,AX_ON}) set(i,1);
+        set(FL_ON,0); set(HM_ON,0);
         set(RV_MIX,0.06f+s.width*0.22f); set(RV_SIZE,0.35f+s.human*0.5f+s.width*0.2f); set(DL_MIX,s.speed<10?0.14f:0.08f); set(DL_TIME,s.ratio>4?190.f:300.f); set(DL_FB,0.28f);
         set(MF_MODE,0); set(MF_MIX,s.width*0.4f); set(AX_AMT,jlimit(0.f,1.f,s.air/7)); }
 
-    void listen(){ eAll=eLow=eSib=eAir=peak=0; n=0; heard=0; left=(int)(getSampleRate()*5); }
+    void listen(){ eAll=eLow=eSib=eAir=peak=0; n=0; heard=0; for(auto& v:chain.hist) v=0; left=(int)(getSampleRate()*5); }
 
     String apply(){
         if(n<1000 || eAll<=0) return "No he oido voz. Dale a play y vuelve a probar.";
@@ -145,7 +150,12 @@ public:
         set(THRESH,jlimit(-40.f,-8.f,rms+2)); set(RATIO,3.5f); set(MAKEUP,jlimit(0.f,12.f,-18-rms+3));
         set(LOWCUT,low>0.2f?120.f:80.f); set(MUD,low>0.2f?-4.f:-2.f);
         set(SOOTHE_ON,1); set(SOOTHE_AMT,0.5f); set(DS_AMT,sib>0.08f?0.8f:0.4f); set(BRIGHT,air<0.005f?5.f:2.f);
-        return "Listo: nivel "+String(rms,0)+" dB, "+(low>0.2f?"quito graves, ":"graves bien, ")+(sib>0.08f?"controlo eses, ":"eses bien, ")+(air<0.005f?"subo brillo":"brillo suave")+(peak>0.98?" (ojo: la grabacion satura)":""); }
+        static const float prof[2][12]={{6.35f,2.23f,3.48f,2.33f,4.38f,4.09f,2.52f,5.19f,2.39f,3.66f,2.29f,2.88f},{6.33f,2.68f,3.52f,5.38f,2.6f,3.53f,2.54f,4.75f,3.98f,2.69f,3.34f,3.17f}};
+        float total=0, top=-1e9f; int best=0; for(float v:chain.hist) total+=v;
+        for(int m=0;m<2;m++) for(int k=0;k<12;k++){ float sc=0; for(int i=0;i<12;i++) sc+=chain.hist[(k+i)%12]*(prof[m][i]-(m?3.71f:3.48f)); if(sc>top){ top=sc; best=m*12+k; } }
+        String tono; if(total>100){ set(KEY,(float)(best%12)); set(SCALE,best<12?1.f:2.f);
+            static const char* nn[]={"Do","Do#","Re","Re#","Mi","Fa","Fa#","Sol","Sol#","La","La#","Si"}; tono=String("Tono ")+nn[best%12]+(best<12?" mayor. ":" menor. "); }
+        return tono+"Listo: nivel "+String(rms,0)+" dB, "+(low>0.2f?"quito graves, ":"graves bien, ")+(sib>0.08f?"controlo eses, ":"eses bien, ")+(air<0.005f?"subo brillo":"brillo suave")+(peak>0.98?" (ojo: la grabacion satura)":""); }
 
     float get(P i){ return state.getRawParameterValue(defs[i].id)->load(); }
     String ask(String t){
@@ -168,6 +178,9 @@ public:
             if(has("delay")||has(" eco")){ set(DL_ON,1); move(DL_MIX,.1f,"delay"); }
             if(has("aire")){ set(AX_ON,1); move(AX_AMT,.2f,"aire"); }
             if(has("doble")||has("chorus")){ set(MF_ON,1); set(MF_MODE,has("chorus")?1.f:0.f); move(MF_MIX,.2f,"multi fx"); }
+            if(has("armon")||has("coros")){ set(HM_ON,1); move(HM_MIX,.15f,"armonia"); }
+            if(has("telefono")){ set(FL_ON,1); set(FL_MODE,0); done.add("telefono"); }
+            if(has("radio")){ set(FL_ON,1); set(FL_MODE,1); done.add("radio"); }
             if(has("volumen")) move(OUT,3,"volumen");
             if(has("molest")||has("chilla")||has("estrid")||has("smoothie")){ set(SOOTHE_ON,1); k=1; move(SOOTHE_AMT,.2f,"Smoothie"); }
             if(has(" eses")||has("siseo")){ set(DS_ON,1); k=1; move(DS_AMT,.2f,"de-esser"); } }

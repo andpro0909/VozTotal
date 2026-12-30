@@ -192,7 +192,15 @@ static const Knob knobList[]={
 
 // lienzo fijo de 1180x796; el editor lo escala al tamano de la ventana
 struct Panelboard : Component {
-    static const int W=1560, H=992;
+    static const int W=1200, H=600;
+    struct Spot { int page; float x,y,s; };
+    static Spot spot(int i){ static const Spot t[16]={{1,10,122,1.03f},{0,10,122,1.03f},{0,920,122,1.03f},{0,224,402,.94f},{0,663,402,.94f},{0,892,402,.94f},
+        {2,802,366,1.07f},{0,1016,402,.94f},{2,10,122,1.07f},{2,406,122,1.07f},{2,10,366,1.07f},{2,802,122,1.07f},{2,406,366,1.07f},{1,10,404,1.5f},{0,10,402,.94f},{3,11,122,1.28f}}; return t[i]; }
+    static Rectangle<int> src(int i){ if(i==15) return {16,794,920,188}; auto& q=panels[i]; return {q.x,q.y,q.w,q.h}; }
+    static AffineTransform at(int i){ auto r=src(i); auto t=spot(i); return AffineTransform::translation((float)-r.getX(),(float)-r.getY()).scaled(t.s).translated(t.x,t.y); }
+    int page=0; std::vector<std::pair<Component*,int>> items; TextButton tabs[4];
+    void show(int p){ page=p; for(auto& it:items) it.first->setVisible(spot(it.second).page==p);
+        for(int i=0;i<4;i++) tabs[i].setToggleState(i==p,dontSendNotification); refresh(); repaint(); }
     OwnedArray<TextButton> wall;
     Proc& proc; ComboBox style,key,scale; TextButton prev{"<"},next{">"},ai{"IA: mejorar mi voz"},send{"Pedir"},notes{"Restablecer notas"};
     TextEditor box; Label msg; OwnedArray<Slider> knobs; OwnedArray<ToggleButton> toggles;
@@ -269,7 +277,12 @@ struct Panelboard : Component {
             t->setBounds(26+(i%8)*114,826+(i/8)*26,111,23); t->setColour(TextButton::buttonColourId,Colour(0xfff0f2f5));
             t->setColour(TextButton::buttonOnColourId,ui::ink); t->setColour(TextButton::textColourOnId,Colours::white);
             t->onClick=[this,i]{ proc.applyStyle(styles[(size_t)i]); msg.setText("Estilo "+Proc::shortName(i),dontSendNotification); }; }
-        setSize(W,H); refresh(); }
+        for(auto* c:getChildren()) for(int i=0;i<16;i++) if(src(i).contains(c->getBounds().getCentre())){ items.push_back({c,i}); c->setTransform(at(i)); break; }
+        static const char* tn[4]={"VOZ","TUNE","EFECTOS","ARTISTAS"};
+        for(int i=0;i<4;i++){ auto& t=tabs[i]; t.setButtonText(tn[i]); addAndMakeVisible(t); t.setBounds(10+i*148,82,142,30);
+            t.setColour(TextButton::buttonColourId,Colours::white); t.setColour(TextButton::buttonOnColourId,ui::ink); t.setColour(TextButton::textColourOnId,Colours::white);
+            t.onClick=[this,i]{ show(i); }; }
+        setSize(W,H); show(0); }
 
     void dress(Slider& s,int skin,Colour col,int w,const char* name){
         s.getProperties().set("skin",skin); s.setColour(Slider::rotarySliderFillColourId,col);
@@ -292,7 +305,7 @@ struct Panelboard : Component {
         auto on=[this](int i){ return i<0||proc.get((P)i)>0.5f; };
         for(int i=0;i<knobs.size();i++) knobs[i]->setAlpha(on(panels[knobList[i].panel].on)?1.f:0.35f);
         reduction.setAlpha(on(COMP_ON)?1.f:0.35f); cmode.setAlpha(on(COMP_ON)?1.f:0.5f); smode.setAlpha(on(SAT_ON)?1.f:0.5f);
-        ratio.setVisible(cmode.value==0); }
+        ratio.setVisible(cmode.value==0 && page==0); }
 
     void tick(){
         if(waiting){ ticks++;
@@ -314,18 +327,19 @@ struct Panelboard : Component {
             g.setGradientFill(ColourGradient(top.brighter(0.12f),0,r.getY(),top.darker(0.025f),0,r.getBottom(),false)); g.fillRoundedRectangle(r,2);
             g.setColour(line); g.drawRoundedRectangle(r.reduced(0.5f),2,1.3f);
             g.setColour(accent); g.fillRect(r.getX()+12,r.getY()+25,22.0f,2.0f); };
-        plate({16.0f,794.0f,920.0f,188.0f},card,violet);
-        g.setColour(ink); g.setFont(font(15,true)); g.drawText("ARTISTAS  -  pulsa uno",30,802,300,18,Justification::left);
         g.setColour(ink); g.setFont(Font(32.0f,Font::bold)); g.drawText("FX-SALT",18,14,156,40,Justification::left);
         g.setColour(sdim); g.setFont(font(13,true)); g.drawText("9keey stu",20,54,150,16,Justification::left);
-        for(int i=0;i<15;i++){ auto& q=panels[i]; Rectangle<float> r((float)q.x,(float)q.y,(float)q.w,(float)q.h);
+        for(int i=0;i<15;i++){ if(spot(i).page!=page) continue; Graphics::ScopedSaveState save(g); g.addTransform(at(i));
+            auto& q=panels[i]; Rectangle<float> r((float)q.x,(float)q.y,(float)q.w,(float)q.h);
             plate(r,i==0?screen:i==3?cream:card,Colour(q.col));
-            g.setColour(ink); g.setFont(font(15,true));
-            g.drawText(tr(q.title),q.x+(q.on<0?14:46),q.y+9,200,18,Justification::left); }
-        g.setFont(font(13,true));
-        for(auto& k:knobList){ g.setColour(k.skin==1?sdim:dim); g.drawText(tr(k.name),k.x,k.y-16,k.w,15,Justification::centred); }
-        g.setColour(ink); g.drawText(tr("Reducci\xc3\xb3n"),358,648,104,15,Justification::centred);
-        drawTuner(g); drawSoothe(g); drawVu(g); drawSat(g); drawDess(g); drawMeter(g); }
+            g.setColour(ink); g.setFont(font(15,true)); g.drawText(tr(q.title),q.x+(q.on<0?14:46),q.y+9,200,18,Justification::left);
+            g.setFont(font(13,true));
+            for(auto& k:knobList) if(k.panel==i){ g.setColour(k.skin==1?sdim:dim); g.drawText(tr(k.name),k.x,k.y-16,k.w,15,Justification::centred); }
+            if(i==0) drawTuner(g); if(i==2) drawSoothe(g);
+            if(i==3){ g.setColour(ink); g.drawText(tr("Reducci\xc3\xb3n"),358,648,104,15,Justification::centred); drawVu(g); }
+            if(i==4) drawSat(g); if(i==5) drawDess(g); if(i==7) drawMeter(g); }
+        if(page==3){ Graphics::ScopedSaveState save(g); g.addTransform(at(15)); plate({16.0f,794.0f,920.0f,188.0f},card,violet);
+            g.setColour(ink); g.setFont(font(15,true)); g.drawText("ARTISTAS  -  pulsa uno",30,802,300,18,Justification::left); } }
 
     void drawTuner(Graphics& g){
         using namespace ui;
@@ -396,9 +410,9 @@ struct Editor : AudioProcessorEditor, Timer {
     Look look; Panelboard board;
     Editor(Proc& p):AudioProcessorEditor(p),board(p){
         setLookAndFeel(&look); addAndMakeVisible(board);
-        setResizable(true,true); setResizeLimits(940,598,2340,1488);
+        setResizable(true,true); setResizeLimits(900,450,2400,1200);
         getConstrainer()->setFixedAspectRatio((double)Panelboard::W/Panelboard::H);
-        setSize(1100,roundToInt(1100.0*Panelboard::H/Panelboard::W)); startTimerHz(24); }
+        setSize(1200,roundToInt(1200.0*Panelboard::H/Panelboard::W)); startTimerHz(24); }
     ~Editor() override { setLookAndFeel(nullptr); }
     void resized() override { board.setTransform(AffineTransform::scale(getWidth()/(float)Panelboard::W)); }
     void paint(Graphics& g) override { g.fillAll(ui::bg); }

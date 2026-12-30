@@ -26,15 +26,31 @@ struct Biquad {
     }
 };
 
-struct Smoother { // suavizador dinamico de resonancias
-    static const int B=24; Biquad bp[B]; float env[B]={},g[B]={},red[B]={}; int c=0;
-    void prepare(double sr){ for(int i=0;i<B;i++){ double f=200*pow(60.0,i/23.0),w=6.283185307*std::min(f,sr*0.45)/sr,al=sin(w)/12;
-        bp[i]=Biquad(); bp[i].set(al,0,-al,1+al,-2*cos(w),1-al); env[i]=g[i]=red[i]=0; } }
-    float run(float x,float amt){ for(int i=0;i<B;i++){ float y=bp[i].run(x); env[i]+=(fabsf(y)-env[i])*0.005f; x-=y*g[i]; }
-        if(++c>=32){ c=0; for(int i=0;i<B;i++){ float s=0; int n=0; for(int j=std::max(0,i-3);j<=std::min(B-1,i+3);j++) if(j!=i){s+=env[j];n++;}
-            float r=env[i]/(s/n+1e-6f), want=(r>1.3f&&env[i]>0.002f)?amt*std::min(0.85f,(1-1.3f/r)*1.6f):0;
-            g[i]+=(want-g[i])*0.2f; red[i]=g[i]; } }
-        return x; }
+inline void fft(std::complex<float>* a,int N){
+    for(int i=1,j=0;i<N;i++){ int bit=N>>1; for(;j&bit;bit>>=1) j^=bit; j^=bit; if(i<j) std::swap(a[i],a[j]); }
+    for(int len=2;len<=N;len<<=1){ std::complex<float> wl=std::polar(1.f,-6.2831853f/len);
+        for(int i=0;i<N;i+=len){ std::complex<float> w=1; for(int j=0;j<len/2;j++){ auto u=a[i+j], v=a[i+j+len/2]*w; a[i+j]=u+v; a[i+j+len/2]=u-v; w*=wl; } } } }
+
+// Smoothie: suavizador espectral. Compara cada frecuencia con su entorno y recorta solo lo que sobresale
+struct Smoother { static const int B=24,N=512,H=128;
+    float in[N]={},out[N]={},win[N]={},gr[N/2+1]={},red[B]={}; int pos=0; double sr=48000;
+    void prepare(double s){ sr=s; pos=0; for(int i=0;i<N;i++){ in[i]=out[i]=0; win[i]=(float)sqrt(0.5-0.5*cos(6.283185307*i/N)); }
+        for(float& v:gr) v=0; for(float& v:red) v=0; }
+    float run(float x,float amt){ in[pos]=x; float y=out[pos]; out[pos]=0; pos=(pos+1)%N; if(pos%H==0) frame(amt); return y; }
+    void frame(float amt){ std::complex<float> X[N]; float P[N/2+2]; P[0]=0;
+        for(int i=0;i<N;i++) X[i]=in[(pos+i)%N]*win[i];
+        fft(X,N);
+        for(int k=0;k<=N/2;k++) P[k+1]=P[k]+10*log10f(std::norm(X[k])+1e-9f);
+        auto avg=[&](int a,int b){ a=std::max(a,0); b=std::min(b,N/2); return (P[b+1]-P[a])/(b-a+1); };
+        for(int k=1;k<=N/2;k++){ float f=(float)(k*sr/N); int r=std::max(4,(int)(k*0.35f));
+            float n=avg(k-1,k+1), ex=n-avg(k-r,k+r)-2.5f, weight=std::min(1.f,std::max(0.f,(f-700)/800))*(f<14000?1.f:0.3f);
+            float want=(n>-35&&ex>0)?std::min(18.f,ex*2)*amt*weight:0;
+            gr[k]+=(want-gr[k])*(want>gr[k]?0.6f:0.2f);
+            float g=powf(10,-gr[k]/20); X[k]*=g; if(k<N/2) X[N-k]*=g; }
+        for(auto& v:X) v=std::conj(v);
+        fft(X,N);
+        for(int i=0;i<N;i++) out[(pos+i)%N]+=X[i].real()/N*win[i]*0.5f;
+        for(int i=0;i<B;i++){ int k=std::min(N/2,(int)lround(200*pow(60.0,i/23.0)*N/sr)); red[i]=gr[k]/18; } }
 };
 
 struct Line { std::vector<float> b; int w=0; float lp=0;
@@ -197,7 +213,7 @@ struct Chain {
             if(p[PRE_ON]>0.5f){ int m=(int)p[PRE_TYPE]; float d=1+p[PRE_DRIVE]*(m==2?6.f:m==1?4.f:m==3?3.f:1.5f), tb=tanhf(m==2?0.35f:0.f);
                 x=(tanhf(x*d+(m==2?0.35f:0.f))-tb)/(d*(1-tb*tb))*(1+0.2f*p[PRE_DRIVE]); x=phs.run(pls.run(x)); }
             if(p[EQ1_ON]>0.5f) x=pres.run(mud.run(hp.run(x)));
-            if(p[SOOTHE_ON]>0.5f) x=sm.run(x,p[SOOTHE_AMT]);
+            x=sm.run(x,p[SOOTHE_ON]>0.5f?p[SOOTHE_AMT]:0.f);
             if(p[COMP_ON]>0.5f) x=compress(x,att,rel); else gr=0;
             if(p[SAT_ON]>0.5f) x=saturate(x);
             if(p[BRI_ON]>0.5f) x=bri.run(x);

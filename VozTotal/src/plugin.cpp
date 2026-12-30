@@ -114,7 +114,7 @@ public:
 
     void set(P i,float v){ auto* q=state.getParameter(defs[i].id); q->beginChangeGesture(); q->setValueNotifyingHost(q->convertTo0to1(v)); q->endChangeGesture(); }
 
-    void prepareToPlay(double sr,int) override { chain.prepare(sr); setLatencySamples(chain.lat); fl.design(0,sr,150,0); fs.design(0,sr,5500,0); fa.design(0,sr,11000,0); }
+    void prepareToPlay(double sr,int) override { chain.prepare(sr); setLatencySamples(chain.lat+Smoother::N); fl.design(0,sr,150,0); fs.design(0,sr,5500,0); fa.design(0,sr,11000,0); }
     void releaseResources() override {}
     bool isBusesLayoutSupported(const BusesLayout& b) const override {
         auto o=b.getMainOutputChannelSet(); return (o==AudioChannelSet::mono()||o==AudioChannelSet::stereo()) && b.getMainInputChannelSet()==o; }
